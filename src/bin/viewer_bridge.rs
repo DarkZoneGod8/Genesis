@@ -1,6 +1,7 @@
 use std::io::{self, BufRead, Write};
 
 use genesis::SIDE;
+use genesis::research::ResearchMetrics;
 use genesis::simulation::{Config, Metrics, Simulation};
 
 fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) -> io::Result<()> {
@@ -26,7 +27,30 @@ fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) ->
             .expect("valid grid index");
         write!(out, "{}", tile.food)?;
     }
-    write!(out, "],\"agents\":[")?;
+    let settings = sim.config();
+    let research = ResearchMetrics::collect(sim);
+    let decimal = |value: Option<f64>| {
+        value
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "null".into())
+    };
+    let frequency = metrics.and_then(|m| {
+        let initial = m.living_population + m.deaths;
+        (initial > 0).then(|| m.successful_movements as f64 / initial as f64)
+    });
+    write!(
+        out,
+        "],\"seed\":\"{}\",\"duration\":\"{}\",\"finished\":{},\"landscape\":\"{}\",\"gini\":{},\"survival\":{},\"density\":{},\"median\":{},\"frequency\":{},\"agents\":[",
+        settings.seed,
+        settings.ticks,
+        sim.completed_ticks() == settings.ticks,
+        settings.landscape.name(),
+        decimal(research.gini),
+        decimal(research.survival),
+        research.density,
+        decimal(research.median),
+        decimal(frequency)
+    )?;
     let mut movements = sim.last_moves().iter().peekable();
     for (index, agent) in agents.iter().enumerate() {
         if index != 0 {
@@ -64,6 +88,7 @@ fn serve(input: impl BufRead, mut output: impl Write) -> io::Result<Simulation> 
     let mut sim = Simulation::new(Config {
         seed: 42,
         ticks: u64::MAX,
+        ..Config::default()
     });
     let mut metrics = None;
     for line in input.lines() {
@@ -75,11 +100,29 @@ fn serve(input: impl BufRead, mut output: impl Write) -> io::Result<Simulation> 
                     metrics = Some(tick);
                 }
             }
+            reset if reset.starts_with("config ") => {
+                match Config::default()
+                    .with_options(&reset[7..])
+                    .and_then(Simulation::try_new)
+                {
+                    Ok(next) => {
+                        sim = next;
+                        metrics = None;
+                    }
+                    Err(error) => {
+                        // Debug formatting quotes and escapes these configuration messages.
+                        writeln!(output, "{{\"error\":{error:?}}}")?;
+                        output.flush()?;
+                        continue;
+                    }
+                }
+            }
             reset if reset.starts_with("seed ") => match reset[5..].parse::<u64>() {
                 Ok(seed) => {
                     sim = Simulation::new(Config {
                         seed,
                         ticks: u64::MAX,
+                        ..Config::default()
                     });
                     metrics = None;
                 }
@@ -117,6 +160,7 @@ mod tests {
         let mut headless = Simulation::new(Config {
             seed: 71,
             ticks: u64::MAX,
+            ..Config::default()
         });
         for _ in 0..64 {
             script.push_str("tick\nsnapshot\nsnapshot\n");

@@ -49,3 +49,21 @@ The canvas reads snapshots from the Rust bridge. The Node server binds to loopba
 ### Viewer validation
 
 Rust formatting and strict Clippy passed. All 14 Rust tests passed, including a 64-tick bridge replay that compares complete engine state and RNG with a headless simulation and checks repeated inspection responses. The 10,000-tick CLI CSV for seed 42 matched M1.2 byte for byte. The JavaScript syntax check passed. The project director launched the viewer locally and confirmed it rendered. The workspace browser could not reach loopback, so individual interactions were not independently verified there.
+
+## M1.4 research runs
+
+The positional CLI and its CSV are still supported. Use `--research` for configurable runs and schema version 2:
+
+```powershell
+cargo run --release -- --research "seed=42 ticks=10000 landscape=clustered population=100 initial_food=10 vision=3 metabolism=1 harvest=3 regeneration=1" metrics-v2.csv
+```
+
+Settings are optional. Defaults are the original model: random landscape, 100 agents, 10 starting food, vision 3, metabolism 1, harvest 3 and regeneration 1. The headless default is seed 42 and one tick. Population is bounded by the 4,096 tiles, vision by the maximum Manhattan distance of 126, and regeneration by the maximum tile capacity of 20. Zero values are valid for controlled edge cases. Inventory, metabolism, and harvest amounts use unsigned 32-bit integers, as in the baseline engine. Duplicate and unknown keys are rejected.
+
+Schema 2 adds survival fraction, occupied tile fraction, mean, median and maximum living-agent inventory, Gini, and successful moves per agent alive at the start of the tick. Empty cells denote undefined values. The original average food column still uses zero after extinction, while the new living-agent statistics are undefined. Gini is also undefined when all living inventories are zero. Survival is undefined with zero starting agents, and movement frequency is undefined when there were no agents eligible to move.
+
+The viewer's configuration form takes effect on **Restart with settings**. Changing a form field does not alter the current run. Playback stops at the chosen duration. The form defaults to 10,000 ticks and the viewer's initial session retains its open-ended duration until restarted. If the previous viewer is still open on Windows, stop its server with Ctrl+C before rebuilding the bridge.
+
+Run the matched-seed batch with `cargo run --release --bin experiment -- 1,2 "ticks=1000 landscape=dispersed" "ticks=1000 landscape=clustered"`. See the [M1.4 experiment report](research/M1.4.md) for the landscape algorithms, data, and reproduction commands.
+
+M1.4 verification passed strict Clippy and all 20 tests. The seed 42 legacy 10,000-tick CSV matched M1.2 byte for byte. The viewer bridge accepted a complete configuration, stopped at the requested duration, and retained its previous state after a rejected configuration. The new form has not been verified interactively in the browser.

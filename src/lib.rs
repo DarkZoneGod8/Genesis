@@ -1,4 +1,7 @@
 pub mod agent;
+mod config;
+pub mod landscape;
+pub mod research;
 pub mod simulation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,11 +51,16 @@ impl World {
 
     /// Apply one tick of food regrowth across the world.
     pub fn regrow_food(&mut self) -> u32 {
+        self.regrow_at_rate(1)
+    }
+
+    pub(crate) fn regrow_at_rate(&mut self, rate: u32) -> u32 {
         let mut regenerated = 0;
         for tile in self.rows.iter_mut().flatten() {
             if tile.food < tile.capacity {
-                tile.food += 1;
-                regenerated += 1;
+                let amount = rate.min(tile.capacity - tile.food);
+                tile.food += amount;
+                regenerated += amount;
             }
         }
         regenerated

@@ -8,7 +8,7 @@ const host = '127.0.0.1';
 const port = 8765;
 const origin = `http://${host}:${port}`;
 const executable = process.platform === 'win32' ? 'viewer_bridge.exe' : 'viewer_bridge';
-const engine = spawn(fileURLToPath(new URL(`../target/release/${executable}`, import.meta.url)),
+const engine = spawn(process.env.GENESIS_VIEWER_BRIDGE ?? fileURLToPath(new URL(`../target/release/${executable}`, import.meta.url)),
   { stdio: ['pipe', 'pipe', 'inherit'] });
 const pending = [];
 let failed = false;
@@ -52,11 +52,17 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && req.headers.origin === origin) {
       if (url.pathname === '/tick') return send(200, await command('tick'), 'application/json');
       if (url.pathname === '/restart') {
-        const seed = url.searchParams.get('seed') ?? '';
-        if (!/^\d{1,20}$/.test(seed) || BigInt(seed) > 18446744073709551615n) {
-          return send(400, 'Enter an unsigned 64-bit seed');
+        const keys = ['seed', 'ticks', 'population', 'initial_food', 'vision', 'metabolism', 'harvest', 'regeneration', 'landscape'];
+        const settings = [];
+        for (const [key, value] of url.searchParams) {
+          if (!keys.includes(key) || (key === 'landscape'
+            ? !['random', 'dispersed', 'clustered', 'central'].includes(value)
+            : !/^\d{1,20}$/.test(value))) return send(400, 'Invalid configuration');
+          settings.push(key + '=' + value);
         }
-        return send(200, await command('seed ' + seed), 'application/json');
+        if (!url.searchParams.has('ticks')) settings.push('ticks=18446744073709551615');
+        const row = await command('config ' + settings.join(' '));
+        return send(JSON.parse(row).error ? 400 : 200, row, 'application/json');
       }
     }
     send(404, 'Not found');

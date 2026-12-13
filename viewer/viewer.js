@@ -101,8 +101,9 @@ function inspect() {
   drawMap();
 }
 
+const percent = (value) => value == null ? "—" : (100 * value).toFixed(2) + "%";
 function render() {
-  fields(byId('metrics'), [['Tick', state.tick], ['Population', state.population],
+  fields(byId('metrics'), [['Tick', state.tick], ['Run', state.finished ? 'Finished' : 'Active'], ['Seed', state.seed], ['Landscape', state.landscape], ['Population', state.population], ['Survival', percent(state.survival)], ['Density', percent(state.density)], ['Gini', state.gini?.toFixed(4) ?? '—'], ['Median inventory', state.median ?? '—'], ['Movement frequency', percent(state.frequency)],
     ['Environmental food', state.environmental], ['Carried food', state.carried],
     ['Deaths this tick', state.deaths], ['Total deaths', state.cumulative], ['Successful moves', state.moved]]);
   inspect();
@@ -131,8 +132,8 @@ function schedule() {
 
 function controls() {
   byId('play').textContent = playing ? 'Pause' : 'Play';
-  byId('play').disabled = !state;
-  byId('step').disabled = !state || playing || pending;
+  byId('play').disabled = !state || state.finished;
+  byId('step').disabled = !state || state.finished || playing || pending;
   byId('reset').disabled = pending;
 }
 
@@ -142,7 +143,10 @@ async function request(path, method = 'POST') {
   controls();
   try {
     const response = await fetch(path, { method });
-    if (!response.ok) throw new Error(await response.text());
+    if (!response.ok) {
+      const message = response.headers.get("content-type")?.includes("application/json") ? (await response.json()).error : await response.text();
+      throw new Error(message);
+    }
     const next = await response.json();
     if (next.error) throw new Error(next.error);
     if (path.startsWith('/restart')) {
@@ -150,6 +154,7 @@ async function request(path, method = 'POST') {
       selected = undefined;
     }
     state = next;
+    if (state.finished) playing = false;
     history.push({ population: state.population, environmental: state.environmental, carried: state.carried });
     if (history.length > 240) history.shift();
     byId('error').textContent = '';
@@ -171,7 +176,7 @@ byId('restart').onsubmit = (event) => {
   if (pending) return;
   playing = false;
   schedule();
-  request('/restart?seed=' + encodeURIComponent(byId('seed').value.trim()));
+  request('/restart?' + new URLSearchParams(new FormData(event.currentTarget)).toString());
 };
 byId('fit').onclick = () => { Object.assign(camera, { x: 0, y: 0, zoom: 1 }); drawMap(); };
 new ResizeObserver(drawMap).observe(map);

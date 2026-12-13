@@ -2,14 +2,10 @@ use std::io::{self, Write};
 
 use crate::World;
 use crate::agent::{
-    Agent, Position, harvest_and_metabolize, movement_intentions, resolve_moves, spawn_baseline,
+    Agent, Position, food_phases, movement_intentions, resolve_moves, spawn_population,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Config {
-    pub seed: u64,
-    pub ticks: u64,
-}
+pub use crate::config::Config;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Simulation {
@@ -75,9 +71,19 @@ impl Metrics {
 
 impl Simulation {
     pub fn new(config: Config) -> Self {
-        let world = World::seeded(config.seed);
-        let agents = spawn_baseline(&world, config.seed);
-        Self {
+        Self::try_new(config).expect("valid simulation configuration")
+    }
+
+    pub fn try_new(config: Config) -> Result<Self, String> {
+        let config = config.validate()?;
+        let world = World::landscape(config.seed, config.landscape);
+        let mut agents = spawn_population(&world, config.seed, config.population);
+        for agent in &mut agents {
+            agent.food = config.initial_food;
+            agent.vision = config.vision;
+            agent.metabolism = config.metabolism;
+        }
+        Ok(Self {
             config,
             last_moves: Vec::new(),
             world,
@@ -85,7 +91,11 @@ impl Simulation {
             completed_ticks: 0,
             movement_rng: config.seed ^ 0x4d4f_5645_0000_0001,
             cumulative_deaths: 0,
-        }
+        })
+    }
+
+    pub fn config(&self) -> Config {
+        self.config
     }
 
     pub fn world(&self) -> &World {
@@ -108,7 +118,7 @@ impl Simulation {
         if self.completed_ticks == self.config.ticks {
             return None;
         }
-        let food_regenerated = self.world.regrow_food();
+        let food_regenerated = self.world.regrow_at_rate(self.config.regeneration);
         let intentions = movement_intentions(&self.agents, &self.world);
         self.last_moves.clear();
         self.last_moves.extend(
@@ -127,7 +137,7 @@ impl Simulation {
         for (movement, agent) in self.last_moves.iter_mut().zip(&self.agents) {
             movement.resolved = agent.position();
         }
-        let food = harvest_and_metabolize(&mut self.world, &mut self.agents);
+        let food = food_phases(&mut self.world, &mut self.agents, self.config.harvest);
         self.cumulative_deaths += food.deaths;
 
         let metrics = Metrics {
@@ -156,6 +166,7 @@ mod tests {
         let config = Config {
             seed: 42,
             ticks: 128,
+            ..Config::default()
         };
         let mut first = Simulation::new(config);
         let mut second = Simulation::new(config);
@@ -180,6 +191,7 @@ mod tests {
         let mut sim = Simulation::new(Config {
             seed: 42,
             ticks: 32,
+            ..Config::default()
         });
         let capacity = sim.world.total_food();
         let mut environmental = u64::from(capacity);
@@ -216,7 +228,11 @@ mod tests {
 
     #[test]
     fn death_is_counted_once_and_ticks_continue_after_extinction() {
-        let mut sim = Simulation::new(Config { seed: 42, ticks: 2 });
+        let mut sim = Simulation::new(Config {
+            seed: 42,
+            ticks: 2,
+            ..Config::default()
+        });
         sim.world.rows.iter_mut().flatten().for_each(|tile| {
             *tile = crate::Tile {
                 food: 0,
@@ -252,9 +268,40 @@ mod tests {
     #[test]
     fn zero_tick_run_has_no_metrics() {
         assert!(
-            Simulation::new(Config { seed: 42, ticks: 0 })
-                .tick()
-                .is_none()
+            Simulation::new(Config {
+                seed: 42,
+                ticks: 0,
+                ..Config::default()
+            })
+            .tick()
+            .is_none()
         );
+    }
+}
+
+#[cfg(test)]
+mod configured_tests {
+    use super::*;
+
+    #[test]
+    fn configured_runs_replay_and_landscapes_share_placement() {
+        let config = Config::default().with_options(
+            "seed=81 ticks=30 population=30 initial_food=2 vision=4 metabolism=2 harvest=2 regeneration=2 landscape=clustered"
+        ).unwrap();
+        let mut a = Simulation::try_new(config).unwrap();
+        let mut b = Simulation::try_new(config).unwrap();
+        let dispersed = Simulation::new(Config {
+            landscape: crate::landscape::Landscape::Dispersed,
+            ..config
+        });
+        assert_eq!(a.agents(), dispersed.agents());
+        assert_eq!(a.agents()[0].food, 2);
+        assert_eq!(a.agents()[0].vision, 4);
+        assert_eq!(a.agents()[0].metabolism, 2);
+        for _ in 0..30 {
+            assert_eq!(a.tick(), b.tick());
+            assert_eq!(a, b);
+        }
+        assert!(a.tick().is_none());
     }
 }

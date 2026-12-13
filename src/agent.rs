@@ -98,10 +98,14 @@ pub const INITIAL_POPULATION: usize = 100;
 
 /// Place the baseline population on distinct tiles using a partial shuffle.
 pub fn spawn_baseline(world: &World, seed: u64) -> Vec<Agent> {
+    spawn_population(world, seed, INITIAL_POPULATION)
+}
+
+pub(crate) fn spawn_population(world: &World, seed: u64, population: usize) -> Vec<Agent> {
     // Keep placement draws separate from terrain generation.
     let mut state = seed ^ 0x4147_454e_5453_0001;
     let mut tiles: Vec<_> = (0..SIDE * SIDE).collect();
-    (0..INITIAL_POPULATION)
+    (0..population)
         .map(|index| {
             let remaining = tiles.len() - index;
             let offset = (crate::splitmix64(&mut state) % remaining as u64) as usize;
@@ -204,10 +208,18 @@ pub struct FoodAccounting {
 
 /// Harvest at each agent's final position, then consume food and remove deaths.
 pub fn harvest_and_metabolize(world: &mut World, agents: &mut Vec<Agent>) -> FoodAccounting {
+    food_phases(world, agents, 3)
+}
+
+pub(crate) fn food_phases(
+    world: &mut World,
+    agents: &mut Vec<Agent>,
+    harvest: u32,
+) -> FoodAccounting {
     let mut accounting = FoodAccounting::default();
     for agent in agents.iter_mut() {
         let Position { x, y } = agent.position;
-        let limit = 3.min(u32::MAX - agent.food);
+        let limit = harvest.min(u32::MAX - agent.food);
         let harvested = world.harvest(x, y, limit);
         agent.food += harvested;
         accounting.harvested += u64::from(harvested);
