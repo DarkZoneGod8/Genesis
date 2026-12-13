@@ -1,0 +1,103 @@
+pub mod agent;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tile {
+    pub food: u32,
+    pub capacity: u32,
+}
+
+pub const SIDE: usize = 64;
+pub const MAX_CAPACITY: u32 = 20;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct World {
+    rows: Vec<Vec<Tile>>,
+}
+
+impl World {
+    pub fn seeded(seed: u64) -> Self {
+        let mut state = seed;
+        let rows = (0..SIDE)
+            .map(|_| {
+                (0..SIDE)
+                    .map(|_| {
+                        let capacity =
+                            (splitmix64(&mut state) % u64::from(MAX_CAPACITY + 1)) as u32;
+                        Tile {
+                            food: capacity,
+                            capacity,
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        Self { rows }
+    }
+
+    pub fn tile(&self, x: usize, y: usize) -> Option<&Tile> {
+        self.rows.get(y)?.get(x)
+    }
+
+    pub(crate) fn harvest(&mut self, x: usize, y: usize, limit: u32) -> u32 {
+        let tile = &mut self.rows[y][x];
+        let amount = tile.food.min(limit);
+        tile.food -= amount;
+        amount
+    }
+
+    /// Apply one tick of food regrowth across the world.
+    pub fn regrow_food(&mut self) {
+        for tile in self.rows.iter_mut().flatten() {
+            tile.food = tile.food.saturating_add(1).min(tile.capacity);
+        }
+    }
+
+    pub fn total_food(&self) -> u32 {
+        self.rows.iter().flatten().map(|tile| tile.food).sum()
+    }
+}
+
+// SplitMix64 with explicit wrapping arithmetic for reproducible generation.
+fn splitmix64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9e3779b97f4a7c15);
+    let mut value = *state;
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d049bb133111eb);
+    value ^ (value >> 31)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seeds_reproduce_the_world() {
+        assert_eq!(World::seeded(42), World::seeded(42));
+        assert_ne!(World::seeded(42), World::seeded(43));
+    }
+
+    #[test]
+    fn coordinates_are_checked() {
+        let world = World::seeded(42);
+        assert!(world.tile(0, 0).is_some());
+        assert!(world.tile(63, 63).is_some());
+        assert!(world.tile(64, 0).is_none());
+        assert!(world.tile(0, 64).is_none());
+        assert!(world.tile(usize::MAX, usize::MAX).is_none());
+    }
+
+    #[test]
+    fn tiles_start_full_and_total_matches_stocks() {
+        let world = World::seeded(42);
+        let mut expected = 0;
+        for y in 0..64 {
+            for x in 0..64 {
+                let tile = world.tile(x, y).unwrap();
+                assert_eq!(tile.food, tile.capacity);
+                assert!(tile.capacity <= 20);
+                expected += tile.food;
+            }
+        }
+        assert_eq!(world.total_food(), expected);
+    }
+}
