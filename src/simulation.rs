@@ -1,0 +1,216 @@
+use std::io::{self, Write};
+
+use crate::World;
+use crate::agent::{Agent, harvest_and_metabolize, move_agents, spawn_baseline};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Config {
+    pub seed: u64,
+    pub ticks: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Simulation {
+    config: Config,
+    world: World,
+    agents: Vec<Agent>,
+    completed_ticks: u64,
+    movement_rng: u64,
+    cumulative_deaths: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Metrics {
+    pub tick: u64,
+    pub living_population: usize,
+    pub environmental_food: u32,
+    pub agent_food: u64,
+    pub food_regenerated: u32,
+    pub food_harvested: u64,
+    pub food_consumed: u64,
+    pub deaths: usize,
+    pub cumulative_deaths: usize,
+    pub successful_movements: usize,
+}
+
+impl Metrics {
+    pub const CSV_HEADER: &str = "tick,living_population,total_environmental_food,total_agent_food,average_agent_food,food_regenerated,food_harvested,food_consumed,deaths,cumulative_deaths,successful_movements";
+
+    pub fn average_agent_food(&self) -> f64 {
+        if self.living_population == 0 {
+            return 0.0;
+        }
+        self.agent_food as f64 / self.living_population as f64
+    }
+
+    pub fn write_csv(&self, mut output: impl Write) -> io::Result<()> {
+        writeln!(
+            output,
+            "{},{},{},{},{:.6},{},{},{},{},{},{}",
+            self.tick,
+            self.living_population,
+            self.environmental_food,
+            self.agent_food,
+            self.average_agent_food(),
+            self.food_regenerated,
+            self.food_harvested,
+            self.food_consumed,
+            self.deaths,
+            self.cumulative_deaths,
+            self.successful_movements,
+        )
+    }
+}
+
+impl Simulation {
+    pub fn new(config: Config) -> Self {
+        let world = World::seeded(config.seed);
+        let agents = spawn_baseline(&world, config.seed);
+        Self {
+            config,
+            world,
+            agents,
+            completed_ticks: 0,
+            movement_rng: config.seed ^ 0x4d4f_5645_0000_0001,
+            cumulative_deaths: 0,
+        }
+    }
+
+    pub fn tick(&mut self) -> Option<Metrics> {
+        if self.completed_ticks == self.config.ticks {
+            return None;
+        }
+        let food_regenerated = self.world.regrow_food();
+        let successful_movements =
+            move_agents(&mut self.agents, &self.world, &mut self.movement_rng);
+        let food = harvest_and_metabolize(&mut self.world, &mut self.agents);
+        self.cumulative_deaths += food.deaths;
+
+        let metrics = Metrics {
+            tick: self.completed_ticks + 1,
+            living_population: self.agents.len(),
+            environmental_food: self.world.total_food(),
+            agent_food: self.agents.iter().map(|agent| u64::from(agent.food)).sum(),
+            food_regenerated,
+            food_harvested: food.harvested,
+            food_consumed: food.consumed,
+            deaths: food.deaths,
+            cumulative_deaths: self.cumulative_deaths,
+            successful_movements,
+        };
+        self.completed_ticks = metrics.tick;
+        Some(metrics)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deterministic_multi_tick_replay_preserves_occupancy() {
+        let config = Config {
+            seed: 42,
+            ticks: 128,
+        };
+        let mut first = Simulation::new(config);
+        let mut second = Simulation::new(config);
+        for tick in 1..=config.ticks {
+            let metrics = first.tick().unwrap();
+            assert_eq!(metrics.tick, tick);
+            assert_eq!(Some(metrics), second.tick());
+            assert_eq!(first, second);
+            let mut occupied = std::collections::BTreeSet::new();
+            for agent in &first.agents {
+                let position = agent.position();
+                assert!(first.world.tile(position.x, position.y).is_some());
+                assert!(occupied.insert((position.x, position.y)));
+            }
+        }
+        assert!(first.tick().is_none());
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn consecutive_ticks_balance_food_and_regenerate_only_missing_stock() {
+        let mut sim = Simulation::new(Config {
+            seed: 42,
+            ticks: 32,
+        });
+        let capacity = sim.world.total_food();
+        let mut environmental = u64::from(capacity);
+        let mut carried = 1_000;
+        for _ in 0..32 {
+            let eligible = sim
+                .world
+                .rows
+                .iter()
+                .flatten()
+                .filter(|tile| tile.food < tile.capacity)
+                .count();
+            let metrics = sim.tick().unwrap();
+            assert_eq!(metrics.food_regenerated as usize, eligible);
+            assert_eq!(
+                u64::from(metrics.environmental_food) + metrics.food_harvested,
+                environmental + u64::from(metrics.food_regenerated)
+            );
+            assert_eq!(
+                metrics.agent_food + metrics.food_consumed,
+                carried + metrics.food_harvested
+            );
+            assert!(
+                sim.world
+                    .rows
+                    .iter()
+                    .flatten()
+                    .all(|tile| tile.food <= tile.capacity)
+            );
+            environmental = u64::from(metrics.environmental_food);
+            carried = metrics.agent_food;
+        }
+    }
+
+    #[test]
+    fn death_is_counted_once_and_ticks_continue_after_extinction() {
+        let mut sim = Simulation::new(Config { seed: 42, ticks: 2 });
+        sim.world.rows.iter_mut().flatten().for_each(|tile| {
+            *tile = crate::Tile {
+                food: 0,
+                capacity: 0,
+            }
+        });
+        let mut agent = Agent::new(0, crate::agent::Position { x: 0, y: 0 }, &sim.world).unwrap();
+        agent.food = 0;
+        sim.agents = vec![agent];
+
+        let first = sim.tick().unwrap();
+        let second = sim.tick().unwrap();
+        assert_eq!(
+            (
+                first.living_population,
+                first.deaths,
+                first.cumulative_deaths
+            ),
+            (0, 1, 1)
+        );
+        assert_eq!(
+            (
+                second.living_population,
+                second.deaths,
+                second.cumulative_deaths
+            ),
+            (0, 0, 1)
+        );
+        assert_eq!(second.average_agent_food(), 0.0);
+        assert!(sim.tick().is_none());
+    }
+
+    #[test]
+    fn zero_tick_run_has_no_metrics() {
+        assert!(
+            Simulation::new(Config { seed: 42, ticks: 0 })
+                .tick()
+                .is_none()
+        );
+    }
+}

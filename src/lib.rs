@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod simulation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tile {
@@ -46,10 +47,15 @@ impl World {
     }
 
     /// Apply one tick of food regrowth across the world.
-    pub fn regrow_food(&mut self) {
+    pub fn regrow_food(&mut self) -> u32 {
+        let mut regenerated = 0;
         for tile in self.rows.iter_mut().flatten() {
-            tile.food = tile.food.saturating_add(1).min(tile.capacity);
+            if tile.food < tile.capacity {
+                tile.food += 1;
+                regenerated += 1;
+            }
         }
+        regenerated
     }
 
     pub fn total_food(&self) -> u32 {

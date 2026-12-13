@@ -119,6 +119,14 @@ pub fn spawn_baseline(world: &World, seed: u64) -> Vec<Agent> {
 /// Resolve one synchronous movement phase and return the number of agents moved.
 /// The caller supplies a persistent RNG state dedicated to movement.
 pub fn move_agents(agents: &mut [Agent], world: &World, rng: &mut u64) -> usize {
+    let intentions: Vec<_> = agents
+        .iter()
+        .map(|agent| agent.propose_move(world))
+        .collect();
+    resolve_moves(agents, &intentions, rng)
+}
+
+fn resolve_moves(agents: &mut [Agent], intentions: &[Position], rng: &mut u64) -> usize {
     use std::collections::BTreeMap;
 
     let mut occupants = BTreeMap::new();
@@ -129,7 +137,7 @@ pub fn move_agents(agents: &mut [Agent], world: &World, rng: &mut u64) -> usize 
             occupants.insert(origin, index).is_none(),
             "duplicate occupancy"
         );
-        let destination = agent.propose_move(world);
+        let destination = intentions[index];
         if destination != agent.position {
             contenders
                 .entry((destination.y, destination.x))
@@ -289,5 +297,63 @@ mod food_tests {
             world_after + carried_after + report.consumed,
             combined_before
         );
+    }
+}
+
+#[cfg(test)]
+mod movement_tests {
+    use super::*;
+
+    fn positions(xs: &[usize]) -> Vec<Position> {
+        xs.iter().map(|&x| Position { x, y: 0 }).collect()
+    }
+
+    fn agents_at(xs: &[usize]) -> Vec<Agent> {
+        let world = World::seeded(42);
+        positions(xs)
+            .into_iter()
+            .enumerate()
+            .map(|(id, position)| Agent::new(id as u64, position, &world).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn seeded_conflict_has_one_winner_independent_of_agent_order() {
+        let mut agents = agents_at(&[0, 2]);
+        let mut reversed = agents_at(&[0, 2]);
+        reversed.reverse();
+        let target = positions(&[1, 1]);
+        let mut rng = 42;
+        let mut reversed_rng = rng;
+        assert_eq!(resolve_moves(&mut agents, &target, &mut rng), 1);
+        assert_eq!(resolve_moves(&mut reversed, &target, &mut reversed_rng), 1);
+        reversed.reverse();
+        assert_eq!(agents, reversed);
+        assert_eq!(rng, reversed_rng);
+        assert_eq!(
+            agents.iter().filter(|agent| agent.position.x == 1).count(),
+            1
+        );
+    }
+
+    #[test]
+    fn chain_into_empty_tile_moves_together() {
+        let mut agents = agents_at(&[0, 1, 2]);
+        let targets = positions(&[1, 2, 3]);
+        assert_eq!(resolve_moves(&mut agents, &targets, &mut 42), 3);
+        assert!(agents.iter().map(Agent::position).eq(targets));
+    }
+
+    #[test]
+    fn blocked_chain_and_closed_cycles_stay_in_place() {
+        let mut agents = agents_at(&[0, 1, 2]);
+        assert_eq!(
+            resolve_moves(&mut agents, &positions(&[1, 2, 2]), &mut 42),
+            0
+        );
+        assert!(agents.iter().map(Agent::position).eq(positions(&[0, 1, 2])));
+        let mut agents = agents_at(&[0, 1]);
+        assert_eq!(resolve_moves(&mut agents, &positions(&[1, 0]), &mut 42), 0);
+        assert!(agents.iter().map(Agent::position).eq(positions(&[0, 1])));
     }
 }
