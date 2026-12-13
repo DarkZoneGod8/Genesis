@@ -11,6 +11,21 @@ pub struct Config {
     pub harvest: u32,
     pub regeneration: u32,
     pub landscape: Landscape,
+    pub demographics: bool,
+    pub initial_age: u64,
+    pub lifespan: u64,
+    pub maturity: u64,
+    pub reproduction: bool,
+    pub birth_interval: u64,
+    pub birth_cost: u32,
+    pub offspring_food: u32,
+    pub mutation_per_mille: u32,
+    pub vision_mutation: usize,
+    pub metabolism_mutation: u32,
+    pub vision_min: usize,
+    pub vision_max: usize,
+    pub metabolism_min: u32,
+    pub metabolism_max: u32,
 }
 
 impl Default for Config {
@@ -25,6 +40,21 @@ impl Default for Config {
             harvest: 3,
             regeneration: 1,
             landscape: Landscape::Random,
+            demographics: false,
+            initial_age: 0,
+            lifespan: 200,
+            maturity: 20,
+            reproduction: false,
+            birth_interval: 20,
+            birth_cost: 20,
+            offspring_food: 10,
+            mutation_per_mille: 0,
+            vision_mutation: 1,
+            metabolism_mutation: 1,
+            vision_min: 1,
+            vision_max: 6,
+            metabolism_min: 1,
+            metabolism_max: 3,
         }
     }
 }
@@ -39,6 +69,33 @@ impl Config {
         }
         if self.regeneration > MAX_CAPACITY {
             return Err(format!("regeneration must be 0 through {MAX_CAPACITY}"));
+        }
+        if self.demographics
+            && (self.lifespan == 0
+                || self.initial_age >= self.lifespan
+                || self.maturity >= self.lifespan)
+        {
+            return Err("initial age and maturity must be below a positive lifespan".into());
+        }
+        if self.reproduction && !self.demographics {
+            return Err("reproduction requires demographics=1".into());
+        }
+        if self.birth_interval == 0 || self.birth_cost.checked_add(self.offspring_food).is_none() {
+            return Err(
+                "birth interval must be positive and birth food must fit in inventory".into(),
+            );
+        }
+        if self.mutation_per_mille > 1000 || (self.mutation_per_mille > 0 && !self.reproduction) {
+            return Err("mutation requires reproduction and a probability from 0 to 1000".into());
+        }
+        if self.vision_min > self.vision_max
+            || self.vision_max > 2 * (SIDE - 1)
+            || self.metabolism_min > self.metabolism_max
+            || (self.mutation_per_mille > 0
+                && (!(self.vision_min..=self.vision_max).contains(&self.vision)
+                    || !(self.metabolism_min..=self.metabolism_max).contains(&self.metabolism)))
+        {
+            return Err("invalid trait bounds or founder traits outside mutation bounds".into());
         }
         Ok(self)
     }
@@ -65,6 +122,33 @@ impl Config {
                 "harvest" => self.harvest = number(key, value)?,
                 "regeneration" => self.regeneration = number(key, value)?,
                 "landscape" => self.landscape = value.parse()?,
+                "demographics" => {
+                    self.demographics = match value {
+                        "0" => false,
+                        "1" => true,
+                        _ => return Err("demographics must be 0 or 1".into()),
+                    }
+                }
+                "initial_age" => self.initial_age = number(key, value)?,
+                "lifespan" => self.lifespan = number(key, value)?,
+                "maturity" => self.maturity = number(key, value)?,
+                "reproduction" => {
+                    self.reproduction = match value {
+                        "0" => false,
+                        "1" => true,
+                        _ => return Err("reproduction must be 0 or 1".into()),
+                    }
+                }
+                "birth_interval" => self.birth_interval = number(key, value)?,
+                "birth_cost" => self.birth_cost = number(key, value)?,
+                "offspring_food" => self.offspring_food = number(key, value)?,
+                "mutation_per_mille" => self.mutation_per_mille = number(key, value)?,
+                "vision_mutation" => self.vision_mutation = number(key, value)?,
+                "metabolism_mutation" => self.metabolism_mutation = number(key, value)?,
+                "vision_min" => self.vision_min = number(key, value)?,
+                "vision_max" => self.vision_max = number(key, value)?,
+                "metabolism_min" => self.metabolism_min = number(key, value)?,
+                "metabolism_max" => self.metabolism_max = number(key, value)?,
                 _ => return Err(format!("unknown option {key}")),
             }
         }

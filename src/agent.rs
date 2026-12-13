@@ -9,10 +9,20 @@ pub struct Position {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Agent {
     pub id: u64,
-    position: Position,
+    pub(crate) position: Position,
     pub food: u32,
     pub metabolism: u32,
     pub vision: usize,
+    pub lifecycle: Option<Lifecycle>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lifecycle {
+    pub age: u64,
+    pub lifespan: u64,
+    pub maturity: u64,
+    pub generation: u64,
+    pub parent: Option<u64>,
 }
 
 impl Agent {
@@ -25,6 +35,7 @@ impl Agent {
             food: 10,
             metabolism: 1,
             vision: 3,
+            lifecycle: None,
         })
     }
 

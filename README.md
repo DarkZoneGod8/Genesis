@@ -67,3 +67,17 @@ The viewer's configuration form takes effect on **Restart with settings**. Chang
 Run the matched-seed batch with `cargo run --release --bin experiment -- 1,2 "ticks=1000 landscape=dispersed" "ticks=1000 landscape=clustered"`. See the [M1.4 experiment report](research/M1.4.md) for the landscape algorithms, data, and reproduction commands.
 
 M1.4 verification passed strict Clippy and all 20 tests. The seed 42 legacy 10,000-tick CSV matched M1.2 byte for byte. The viewer bridge accepted a complete configuration, stopped at the requested duration, and retained its previous state after a rejected configuration. The new form has not been verified interactively in the browser.
+
+## M2.1 lifecycle runs
+
+Demographics and reproduction are off by default. To run the approved single-parent model:
+
+```powershell
+cargo run --release -- --research "seed=201 ticks=500 landscape=clustered demographics=1 reproduction=1 mutation_per_mille=100" lifecycle.csv
+```
+
+Founders start at age 0, with lifespan 200 and maturity 20. The birth interval is 20 ticks from maturity. A successful birth requires 30 food: 20 is consumed and 10 is transferred to the newborn. These values can be set through `initial_age`, `lifespan`, `maturity`, `birth_interval`, `birth_cost`, and `offspring_food`. Reproduction requires `demographics=1`. Mutation defaults to zero. Configure its per-trait probability in thousandths with `mutation_per_mille`, the step sizes with `vision_mutation` and `metabolism_mutation`, and the bounds with `vision_min`, `vision_max`, `metabolism_min`, and `metabolism_max`.
+
+In the viewer, expand **Lifecycle and inheritance**, set the options, and choose **Restart with settings**. The current run is unaffected by editing the form. The inspector shows age, lifespan, maturity, generation, parent ID, vision, metabolism, and the shared harvesting limit.
+
+Demographic research runs produce CSV schema 3. The legacy and M1.4 schema 2 outputs remain unchanged with demographics disabled. The [M2.1 report](research/M2.1.md) documents the tick order, accounting, exploratory results, and reproduction commands.

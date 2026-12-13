@@ -95,7 +95,7 @@ function inspect() {
     fields(list, [['ID', item.id], ['Position', `(${item.x}, ${item.y})`], ['Inventory', item.food],
       ['Metabolism', item.metabolism], ['Vision radius', item.vision],
       ['Latest intention', item.outcome ? `(${item.intentX}, ${item.intentY})` : 'No tick yet'],
-      ['Outcome', item.outcome ?? '—']]);
+      ['Outcome', item.outcome ?? '—'], ['Harvest limit', state.harvest], ...(item.age == null ? [] : [['Age', item.age], ['Lifespan', item.lifespan], ['Maturity', item.maturity], ['Generation', item.generation], ['Parent ID', item.parent ?? 'Founder']])]);
     panel.replaceChildren(list);
   }
   drawMap();
@@ -104,7 +104,7 @@ function inspect() {
 const percent = (value) => value == null ? "—" : (100 * value).toFixed(2) + "%";
 function render() {
   fields(byId('metrics'), [['Tick', state.tick], ['Run', state.finished ? 'Finished' : 'Active'], ['Seed', state.seed], ['Landscape', state.landscape], ['Population', state.population], ['Survival', percent(state.survival)], ['Density', percent(state.density)], ['Gini', state.gini?.toFixed(4) ?? '—'], ['Median inventory', state.median ?? '—'], ['Movement frequency', percent(state.frequency)],
-    ['Environmental food', state.environmental], ['Carried food', state.carried],
+    ['Births / total', state.births + ' / ' + state.totalBirths], ['Starvation / old age', state.starvation + ' / ' + state.oldAge], ['Max generation', state.generation], ['Mean age', state.meanAge?.toFixed(1) ?? '-'], ['Mean vision', state.meanVision?.toFixed(2) ?? '-'], ['Mean metabolism', state.meanMetabolism?.toFixed(2) ?? '-'], ['Environmental food', state.environmental], ['Carried food', state.carried],
     ['Deaths this tick', state.deaths], ['Total deaths', state.cumulative], ['Successful moves', state.moved]]);
   inspect();
   for (const { key, color, scale, canvas, ctx: chart } of series) {

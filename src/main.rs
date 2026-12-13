@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
-use genesis::research::ResearchMetrics;
+use genesis::research::{LIFECYCLE_COLUMNS, PopulationTraits, ResearchMetrics};
 use genesis::simulation::{Config, Metrics, Simulation};
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -55,7 +55,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     let mut output = BufWriter::new(output);
     let mut simulation = Simulation::try_new(config)?;
-    if extended {
+    let demographic_csv = config.demographics;
+    if demographic_csv {
+        writeln!(
+            output,
+            "schema_version,{},{},{LIFECYCLE_COLUMNS}",
+            Metrics::CSV_HEADER,
+            ResearchMetrics::CSV_COLUMNS
+        )?;
+    } else if extended {
         writeln!(
             output,
             "schema_version,{},{}",
@@ -72,15 +80,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             row.clear();
             metrics.write_csv(&mut row)?;
             row.pop(); // Remove the newline before appending research columns.
-            write!(output, "2,")?;
+            write!(output, "{},", if demographic_csv { 3 } else { 2 })?;
             output.write_all(&row)?;
             let frequency = (starting_population > 0)
                 .then(|| metrics.successful_movements as f64 / starting_population as f64);
-            writeln!(
+            write!(
                 output,
                 ",{}",
                 ResearchMetrics::collect(&simulation).csv(frequency)
             )?;
+            if demographic_csv {
+                write!(
+                    output,
+                    ",{},{},{},{},{},{},{},{},{}",
+                    metrics.births,
+                    metrics.cumulative_births,
+                    metrics.starvation_deaths,
+                    metrics.old_age_deaths,
+                    metrics.reproduction_cost,
+                    metrics.reproduction_transfer,
+                    metrics.death_food_discarded,
+                    metrics.max_generation,
+                    PopulationTraits::collect(&simulation).csv()
+                )?;
+            }
+            writeln!(output)?;
         } else {
             metrics.write_csv(&mut output)?;
         }

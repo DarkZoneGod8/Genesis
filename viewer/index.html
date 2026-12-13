@@ -24,6 +24,22 @@
 <label>Metabolism <input name="metabolism" value="1" pattern="[0-9]{1,10}" inputmode="numeric" required></label>
 <label>Harvest <input name="harvest" value="3" pattern="[0-9]{1,10}" inputmode="numeric" required></label>
 <label>Regeneration <input name="regeneration" value="1" pattern="[0-9]{1,2}" inputmode="numeric" required></label>
+<details class="demography"><summary>Lifecycle and inheritance</summary><div class="controls">
+<label>Demographics <select name="demographics"><option value="0">Off</option><option value="1">On</option></select></label><label>Reproduction <select name="reproduction"><option value="0">Off</option><option value="1">On</option></select></label>
+<label>Founder age <input name='initial_age' value='0' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
+<label>Lifespan <input name='lifespan' value='200' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
+<label>Maturity <input name='maturity' value='20' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
+<label>Birth interval <input name='birth_interval' value='20' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
+<label>Birth cost <input name='birth_cost' value='20' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
+<label>Offspring food <input name='offspring_food' value='10' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
+<label>Mutation per 1,000 <input name='mutation_per_mille' value='0' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
+<label>Vision step <input name='vision_mutation' value='1' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
+<label>Metabolism step <input name='metabolism_mutation' value='1' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
+<label>Vision min <input name='vision_min' value='1' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
+<label>Vision max <input name='vision_max' value='6' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
+<label>Metabolism min <input name='metabolism_min' value='1' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
+<label>Metabolism max <input name='metabolism_max' value='3' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
+</div></details>
 <button id="reset" disabled>Restart with settings</button>
 </form>
 <button id="fit">Fit map</button>

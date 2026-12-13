@@ -1,9 +1,9 @@
 use std::io::{self, Write};
 
-use crate::World;
 use crate::agent::{
-    Agent, Position, food_phases, movement_intentions, resolve_moves, spawn_population,
+    Agent, Lifecycle, Position, food_phases, movement_intentions, resolve_moves, spawn_population,
 };
+use crate::{World, demography::Reproduction};
 
 pub use crate::config::Config;
 
@@ -15,7 +15,8 @@ pub struct Simulation {
     agents: Vec<Agent>,
     completed_ticks: u64,
     movement_rng: u64,
-    cumulative_deaths: usize,
+    cumulative_deaths: u64,
+    reproduction: Reproduction,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -36,7 +37,15 @@ pub struct Metrics {
     pub food_harvested: u64,
     pub food_consumed: u64,
     pub deaths: usize,
-    pub cumulative_deaths: usize,
+    pub starvation_deaths: usize,
+    pub old_age_deaths: usize,
+    pub death_food_discarded: u64,
+    pub cumulative_deaths: u64,
+    pub births: usize,
+    pub cumulative_births: u64,
+    pub reproduction_cost: u64,
+    pub reproduction_transfer: u64,
+    pub max_generation: u64,
     pub successful_movements: usize,
 }
 
@@ -82,6 +91,13 @@ impl Simulation {
             agent.food = config.initial_food;
             agent.vision = config.vision;
             agent.metabolism = config.metabolism;
+            agent.lifecycle = config.demographics.then_some(Lifecycle {
+                age: config.initial_age,
+                lifespan: config.lifespan,
+                maturity: config.maturity,
+                generation: 0,
+                parent: None,
+            });
         }
         Ok(Self {
             config,
@@ -91,6 +107,7 @@ impl Simulation {
             completed_ticks: 0,
             movement_rng: config.seed ^ 0x4d4f_5645_0000_0001,
             cumulative_deaths: 0,
+            reproduction: Reproduction::new(config),
         })
     }
 
@@ -138,7 +155,24 @@ impl Simulation {
             movement.resolved = agent.position();
         }
         let food = food_phases(&mut self.world, &mut self.agents, self.config.harvest);
-        self.cumulative_deaths += food.deaths;
+        let mut old_age_deaths = 0;
+        let mut death_food_discarded = 0;
+        if self.config.demographics {
+            self.agents.retain_mut(|agent| {
+                let life = agent.lifecycle.as_mut().expect("demographic agent");
+                life.age += 1;
+                if life.age == life.lifespan {
+                    old_age_deaths += 1;
+                    death_food_discarded += u64::from(agent.food);
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        let deaths = food.deaths + old_age_deaths;
+        self.cumulative_deaths += deaths as u64;
+        let births = self.reproduction.apply(&mut self.agents, self.config);
 
         let metrics = Metrics {
             tick: self.completed_ticks + 1,
@@ -148,8 +182,16 @@ impl Simulation {
             food_regenerated,
             food_harvested: food.harvested,
             food_consumed: food.consumed,
-            deaths: food.deaths,
+            deaths,
+            starvation_deaths: food.deaths,
+            old_age_deaths,
+            death_food_discarded,
             cumulative_deaths: self.cumulative_deaths,
+            births: births.count,
+            cumulative_births: self.reproduction.births,
+            reproduction_cost: births.incurred_cost,
+            reproduction_transfer: births.transferred_food,
+            max_generation: self.reproduction.max_generation,
             successful_movements,
         };
         self.completed_ticks = metrics.tick;
@@ -303,5 +345,114 @@ mod configured_tests {
             assert_eq!(a, b);
         }
         assert!(a.tick().is_none());
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn old_age_after_metabolism_discards_remaining_inventory() {
+        let config = Config::default()
+            .with_options("ticks=3 population=1 demographics=1 maturity=1 lifespan=2 harvest=0")
+            .unwrap();
+        let mut sim = Simulation::new(config);
+        let one = sim.tick().unwrap();
+        assert_eq!(one.old_age_deaths, 0);
+        assert_eq!(sim.agents()[0].lifecycle.unwrap().age, 1);
+        let two = sim.tick().unwrap();
+        assert_eq!(
+            (
+                two.starvation_deaths,
+                two.old_age_deaths,
+                two.death_food_discarded
+            ),
+            (0, 1, 8)
+        );
+        assert_eq!(
+            (
+                two.food_consumed,
+                two.living_population,
+                two.cumulative_deaths
+            ),
+            (1, 0, 1)
+        );
+    }
+
+    #[test]
+    fn starvation_takes_precedence_when_both_death_causes_apply() {
+        let mut sim = Simulation::new(
+            Config::default()
+                .with_options(
+                    "population=1 demographics=1 lifespan=1 maturity=0 harvest=0 initial_food=0",
+                )
+                .unwrap(),
+        );
+        let m = sim.tick().unwrap();
+        assert_eq!(
+            (
+                m.starvation_deaths,
+                m.old_age_deaths,
+                m.death_food_discarded
+            ),
+            (1, 0, 0)
+        );
+    }
+
+    #[test]
+    fn multi_generation_replay_balances_food_population_and_newborn_actions() {
+        let config = Config::default().with_options(
+            "ticks=24 population=2 demographics=1 reproduction=1 initial_food=10 lifespan=7 maturity=1 birth_interval=2 birth_cost=1 offspring_food=2 mutation_per_mille=1000"
+        ).unwrap();
+        let (mut a, mut b) = (Simulation::new(config), Simulation::new(config));
+        let mut seen = BTreeSet::from([0, 1]);
+        let mut last_id = 1;
+        let mut generation = 0;
+        for _ in 0..config.ticks {
+            let before_population = a.agents().len();
+            let before_food = u64::from(a.world().total_food())
+                + a.agents()
+                    .iter()
+                    .map(|agent| u64::from(agent.food))
+                    .sum::<u64>();
+            let tick = a.tick().unwrap();
+            assert_eq!(Some(&tick), b.tick().as_ref());
+            assert_eq!(a, b);
+            assert_eq!(
+                tick.living_population + tick.deaths,
+                before_population + tick.births
+            );
+            assert_eq!(
+                u64::from(tick.environmental_food)
+                    + tick.agent_food
+                    + tick.food_consumed
+                    + tick.reproduction_cost
+                    + tick.death_food_discarded,
+                before_food + u64::from(tick.food_regenerated)
+            );
+            assert_eq!(tick.reproduction_transfer, 2 * tick.births as u64);
+            let mut occupied = BTreeSet::new();
+            for agent in a.agents() {
+                let pos = agent.position();
+                assert!(occupied.insert((pos.x, pos.y)));
+                let life = agent.lifecycle.unwrap();
+                if life.age == 0 {
+                    assert!(agent.id > last_id);
+                    last_id = agent.id;
+                    assert!(seen.insert(agent.id));
+                    assert!(seen.contains(&life.parent.unwrap()));
+                    assert_eq!(agent.food, 2);
+                    assert!(
+                        !a.last_moves()
+                            .iter()
+                            .any(|movement| movement.id == agent.id)
+                    );
+                }
+            }
+            generation = tick.max_generation;
+        }
+        assert!(generation > 1);
     }
 }

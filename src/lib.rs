@@ -1,5 +1,6 @@
 pub mod agent;
 mod config;
+mod demography;
 pub mod landscape;
 pub mod research;
 pub mod simulation;

@@ -12,10 +12,19 @@ pub struct ResearchMetrics {
 
 impl ResearchMetrics {
     pub fn collect(sim: &Simulation) -> Self {
-        Self::from_food(
+        let mut stats = Self::from_food(
             sim.agents().iter().map(|agent| agent.food).collect(),
             sim.config().population,
-        )
+        );
+        if sim.config().demographics && sim.config().population > 0 {
+            let founders = sim
+                .agents()
+                .iter()
+                .filter(|agent| agent.lifecycle.is_some_and(|life| life.parent.is_none()))
+                .count();
+            stats.survival = Some(founders as f64 / sim.config().population as f64);
+        }
+        stats
     }
 
     fn from_food(mut food: Vec<u32>, initial_population: usize) -> Self {
@@ -77,5 +86,70 @@ mod tests {
         assert_eq!(metrics.gini, Some(0.5));
         assert_eq!(metrics.median, Some(1.5));
         assert_eq!(metrics.maximum, Some(3));
+    }
+}
+
+pub const LIFECYCLE_COLUMNS: &str = "births,cumulative_births,starvation_deaths,old_age_deaths,reproduction_cost,reproduction_transfer,discarded_death_food,max_generation,mean_age,median_age,mean_vision,mean_metabolism,vision_distribution,metabolism_distribution";
+
+#[derive(Debug, PartialEq)]
+pub struct PopulationTraits {
+    pub mean_age: Option<f64>,
+    pub median_age: Option<f64>,
+    pub mean_vision: Option<f64>,
+    pub mean_metabolism: Option<f64>,
+    pub vision_distribution: std::collections::BTreeMap<usize, usize>,
+    pub metabolism_distribution: std::collections::BTreeMap<u32, usize>,
+}
+
+impl PopulationTraits {
+    pub fn collect(sim: &Simulation) -> Self {
+        let agents = sim.agents();
+        let mut ages: Vec<_> = agents
+            .iter()
+            .filter_map(|agent| agent.lifecycle.map(|life| life.age))
+            .collect();
+        ages.sort_unstable();
+        let n = agents.len();
+        let a = ages.len();
+        let mut vision_distribution = std::collections::BTreeMap::new();
+        let mut metabolism_distribution = std::collections::BTreeMap::new();
+        for agent in agents {
+            *vision_distribution.entry(agent.vision).or_insert(0) += 1;
+            *metabolism_distribution.entry(agent.metabolism).or_insert(0) += 1;
+        }
+        Self {
+            mean_age: (a > 0).then(|| ages.iter().map(|&age| age as f64).sum::<f64>() / a as f64),
+            median_age: (a > 0).then(|| (ages[(a - 1) / 2] as f64 + ages[a / 2] as f64) / 2.0),
+            mean_vision: (n > 0)
+                .then(|| agents.iter().map(|agent| agent.vision as f64).sum::<f64>() / n as f64),
+            mean_metabolism: (n > 0).then(|| {
+                agents
+                    .iter()
+                    .map(|agent| f64::from(agent.metabolism))
+                    .sum::<f64>()
+                    / n as f64
+            }),
+            vision_distribution,
+            metabolism_distribution,
+        }
+    }
+
+    pub fn csv(&self) -> String {
+        fn bins<T: std::fmt::Display>(map: &std::collections::BTreeMap<T, usize>) -> String {
+            map.iter()
+                .map(|(value, count)| format!("{value}:{count}"))
+                .collect::<Vec<_>>()
+                .join("|")
+        }
+        let decimal = |value: Option<f64>| value.map(|n| format!("{n:.9}")).unwrap_or_default();
+        format!(
+            "{},{},{},{},{},{}",
+            decimal(self.mean_age),
+            decimal(self.median_age),
+            decimal(self.mean_vision),
+            decimal(self.mean_metabolism),
+            bins(&self.vision_distribution),
+            bins(&self.metabolism_distribution)
+        )
     }
 }

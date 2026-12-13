@@ -1,7 +1,7 @@
 use std::io::{self, BufRead, Write};
 
 use genesis::SIDE;
-use genesis::research::ResearchMetrics;
+use genesis::research::{PopulationTraits, ResearchMetrics};
 use genesis::simulation::{Config, Metrics, Simulation};
 
 fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) -> io::Result<()> {
@@ -35,12 +35,31 @@ fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) ->
             .unwrap_or_else(|| "null".into())
     };
     let frequency = metrics.and_then(|m| {
-        let initial = m.living_population + m.deaths;
+        let initial = m.living_population + m.deaths - m.births;
         (initial > 0).then(|| m.successful_movements as f64 / initial as f64)
     });
+    let traits = PopulationTraits::collect(sim);
+    let (births, total_births, starvation, old_age, generation) =
+        metrics.map_or((0, 0, 0, 0, 0), |m| {
+            (
+                m.births,
+                m.cumulative_births,
+                m.starvation_deaths,
+                m.old_age_deaths,
+                m.max_generation,
+            )
+        });
     write!(
         out,
-        "],\"seed\":\"{}\",\"duration\":\"{}\",\"finished\":{},\"landscape\":\"{}\",\"gini\":{},\"survival\":{},\"density\":{},\"median\":{},\"frequency\":{},\"agents\":[",
+        "],\"births\":{births},\"totalBirths\":{total_births},\"starvation\":{starvation},\"oldAge\":{old_age},\"generation\":{generation},\"meanAge\":{},\"meanVision\":{},\"meanMetabolism\":{},\"harvest\":{}",
+        decimal(traits.mean_age),
+        decimal(traits.mean_vision),
+        decimal(traits.mean_metabolism),
+        settings.harvest
+    )?;
+    write!(
+        out,
+        ",\"seed\":\"{}\",\"duration\":\"{}\",\"finished\":{},\"landscape\":\"{}\",\"gini\":{},\"survival\":{},\"density\":{},\"median\":{},\"frequency\":{},\"agents\":[",
         settings.seed,
         settings.ticks,
         sim.completed_ticks() == settings.ticks,
@@ -62,6 +81,16 @@ fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) ->
             "{{\"id\":{},\"x\":{},\"y\":{},\"food\":{},\"metabolism\":{},\"vision\":{}",
             agent.id, pos.x, pos.y, agent.food, agent.metabolism, agent.vision
         )?;
+        if let Some(life) = agent.lifecycle {
+            let parent = life
+                .parent
+                .map_or_else(|| "null".into(), |id| id.to_string());
+            write!(
+                out,
+                ",\"age\":{},\"lifespan\":{},\"maturity\":{},\"generation\":{},\"parent\":{parent}",
+                life.age, life.lifespan, life.maturity, life.generation
+            )?;
+        }
         while movements.peek().is_some_and(|m| m.id < agent.id) {
             movements.next();
         }

@@ -96,8 +96,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 config.seed = seed;
                 config
             });
-            let result =
-                config.and_then(|config| Simulation::try_new(config).map(|sim| (config, sim)));
+            let result = config.and_then(|config| {
+                if config.demographics {
+                    return Err(
+                        "M1 batch schema requires demographics=0; use the M2.1 runner".into(),
+                    );
+                }
+                Simulation::try_new(config).map(|sim| (config, sim))
+            });
             match result {
                 Ok((c, sim)) => {
                     let prefix = format!(
