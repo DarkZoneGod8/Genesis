@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genesis Viewer</title>
+<link rel="stylesheet" href="/viewer.css">
+<script type="module" src="/viewer.js"></script>
+</head>
+<body>
+<header><h1>Genesis</h1><span>Resource survival viewer</span></header>
+<main>
+<section class="panel map">
+<div class="controls">
+<button id="play" disabled>Play</button><button id="step" disabled>Single tick</button>
+<label>Speed <select id="speed"><option>1</option><option selected>5</option><option>10</option><option>20</option><option>40</option></select> ticks/s</label>
+<form id="restart"><label>Seed <input id="seed" value="42" inputmode="numeric" required maxlength="20"></label> <button id="reset" disabled>Restart</button></form>
+<button id="fit">Fit map</button>
+</div>
+<canvas id="world" tabindex="0" aria-label="World map. Drag to pan, wheel to zoom, click an agent to inspect."></canvas>
+<div class="legend"><span>Drag to pan · Wheel to zoom · Click to inspect</span><span>Food <i></i> 0–20 · <b>●</b> Agent</span></div>
+<p id="error" role="status"></p>
+</section>
+<aside>
+<section class="panel"><h2>Simulation</h2><dl id="metrics"></dl></section>
+<section class="panel"><h2>Selected agent</h2><div id="agent">Click an agent on the map.</div></section>
+<section class="panel"><h2>Recent history</h2><small>Last 240 observations · each chart has its own scale</small>
+<div id="graphs"></div></section>
+</aside>
+</main>
+</body></html>

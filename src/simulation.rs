@@ -1,7 +1,9 @@
 use std::io::{self, Write};
 
 use crate::World;
-use crate::agent::{Agent, harvest_and_metabolize, move_agents, spawn_baseline};
+use crate::agent::{
+    Agent, Position, harvest_and_metabolize, movement_intentions, resolve_moves, spawn_baseline,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
@@ -11,12 +13,21 @@ pub struct Config {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Simulation {
+    last_moves: Vec<Movement>,
     config: Config,
     world: World,
     agents: Vec<Agent>,
     completed_ticks: u64,
     movement_rng: u64,
     cumulative_deaths: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Movement {
+    pub id: u64,
+    pub from: Position,
+    pub intended: Position,
+    pub resolved: Position,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -68,6 +79,7 @@ impl Simulation {
         let agents = spawn_baseline(&world, config.seed);
         Self {
             config,
+            last_moves: Vec::new(),
             world,
             agents,
             completed_ticks: 0,
@@ -76,13 +88,45 @@ impl Simulation {
         }
     }
 
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    pub fn agents(&self) -> &[Agent] {
+        &self.agents
+    }
+
+    pub fn completed_ticks(&self) -> u64 {
+        self.completed_ticks
+    }
+
+    pub fn last_moves(&self) -> &[Movement] {
+        &self.last_moves
+    }
+
     pub fn tick(&mut self) -> Option<Metrics> {
         if self.completed_ticks == self.config.ticks {
             return None;
         }
         let food_regenerated = self.world.regrow_food();
+        let intentions = movement_intentions(&self.agents, &self.world);
+        self.last_moves.clear();
+        self.last_moves.extend(
+            self.agents
+                .iter()
+                .zip(&intentions)
+                .map(|(agent, &intended)| Movement {
+                    id: agent.id,
+                    from: agent.position(),
+                    intended,
+                    resolved: agent.position(),
+                }),
+        );
         let successful_movements =
-            move_agents(&mut self.agents, &self.world, &mut self.movement_rng);
+            resolve_moves(&mut self.agents, &intentions, &mut self.movement_rng);
+        for (movement, agent) in self.last_moves.iter_mut().zip(&self.agents) {
+            movement.resolved = agent.position();
+        }
         let food = harvest_and_metabolize(&mut self.world, &mut self.agents);
         self.cumulative_deaths += food.deaths;
 

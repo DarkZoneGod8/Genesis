@@ -30,3 +30,22 @@ On Windows with Rust 1.100.1, all 13 tests passed and Clippy produced no warning
 At tick 10,000 all 100 agents were alive. There were 40,480 environmental food units and 1,592,545 carried food units. Across the run, 2,590,690 food regenerated, 2,591,545 was harvested, 1,000,000 was consumed, and 978,958 moves succeeded.
 
 Survival in this run reflects the baseline resource and inventory rules. The next experiment is a matched-seed comparison of spatial food distributions at equal resource budgets.
+
+## Interactive viewer (M1.3)
+
+With Rust, Node.js, and a browser installed, run from the Cargo project directory:
+
+```powershell
+cargo build --release --bin viewer_bridge
+node viewer/server.mjs
+```
+
+Open http://127.0.0.1:8765 in a browser on the same machine. Leave the terminal running and use Ctrl+C to stop the server. The server hosts one simulation shared by tabs. Use one viewer tab per run.
+
+The map starts paused. Use Play, Pause, Single tick, and the speed selector. Drag to pan, scroll to zoom, and use Fit map to reset the camera. Enter an unsigned 64-bit seed and click Restart to return to tick zero. Click an agent to see its inventory, metabolism, position, vision, and latest movement intention and outcome. The highlighted diamond shows its current perception radius. The line shows the attempted move from the previous tick. The three charts retain the latest 240 snapshots, each with its own vertical scale.
+
+The canvas reads snapshots from the Rust bridge. The Node server binds to loopback and relays viewer requests. Only tick and restart commands change simulation state. The speed selector changes the interval between requests. The original headless CLI remains the Cargo default. Bevy is a candidate for the 3D renderer. This milestone uses a browser canvas because the build environment could not fetch Bevy dependencies from crates.io.
+
+### Viewer validation
+
+Rust formatting and strict Clippy passed. All 14 Rust tests passed, including a 64-tick bridge replay that compares complete engine state and RNG with a headless simulation and checks repeated inspection responses. The 10,000-tick CLI CSV for seed 42 matched M1.2 byte for byte. The JavaScript syntax check passed. The project director launched the viewer locally and confirmed it rendered. The workspace browser could not reach loopback, so individual interactions were not independently verified there.

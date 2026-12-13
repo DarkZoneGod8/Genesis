@@ -119,14 +119,18 @@ pub fn spawn_baseline(world: &World, seed: u64) -> Vec<Agent> {
 /// Resolve one synchronous movement phase and return the number of agents moved.
 /// The caller supplies a persistent RNG state dedicated to movement.
 pub fn move_agents(agents: &mut [Agent], world: &World, rng: &mut u64) -> usize {
-    let intentions: Vec<_> = agents
-        .iter()
-        .map(|agent| agent.propose_move(world))
-        .collect();
+    let intentions = movement_intentions(agents, world);
     resolve_moves(agents, &intentions, rng)
 }
 
-fn resolve_moves(agents: &mut [Agent], intentions: &[Position], rng: &mut u64) -> usize {
+pub(crate) fn movement_intentions(agents: &[Agent], world: &World) -> Vec<Position> {
+    agents
+        .iter()
+        .map(|agent| agent.propose_move(world))
+        .collect()
+}
+
+pub(crate) fn resolve_moves(agents: &mut [Agent], intentions: &[Position], rng: &mut u64) -> usize {
     use std::collections::BTreeMap;
 
     let mut occupants = BTreeMap::new();

@@ -1,0 +1,138 @@
+use std::io::{self, BufRead, Write};
+
+use genesis::SIDE;
+use genesis::simulation::{Config, Metrics, Simulation};
+
+fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) -> io::Result<()> {
+    let world = sim.world();
+    let agents = sim.agents();
+    let carried: u64 = agents.iter().map(|agent| u64::from(agent.food)).sum();
+    let (deaths, cumulative, moved) = metrics.map_or((0, 0, 0), |m| {
+        (m.deaths, m.cumulative_deaths, m.successful_movements)
+    });
+    write!(
+        out,
+        "{{\"side\":{SIDE},\"tick\":{},\"population\":{},\"environmental\":{},\"carried\":{carried},\"deaths\":{deaths},\"cumulative\":{cumulative},\"moved\":{moved},\"tiles\":[",
+        sim.completed_ticks(),
+        agents.len(),
+        world.total_food()
+    )?;
+    for index in 0..SIDE * SIDE {
+        if index != 0 {
+            write!(out, ",")?;
+        }
+        let tile = world
+            .tile(index % SIDE, index / SIDE)
+            .expect("valid grid index");
+        write!(out, "{}", tile.food)?;
+    }
+    write!(out, "],\"agents\":[")?;
+    let mut movements = sim.last_moves().iter().peekable();
+    for (index, agent) in agents.iter().enumerate() {
+        if index != 0 {
+            write!(out, ",")?;
+        }
+        let pos = agent.position();
+        write!(
+            out,
+            "{{\"id\":{},\"x\":{},\"y\":{},\"food\":{},\"metabolism\":{},\"vision\":{}",
+            agent.id, pos.x, pos.y, agent.food, agent.metabolism, agent.vision
+        )?;
+        while movements.peek().is_some_and(|m| m.id < agent.id) {
+            movements.next();
+        }
+        if let Some(movement) = movements.next_if(|m| m.id == agent.id) {
+            let outcome = if movement.from == movement.intended {
+                "Stayed"
+            } else if movement.from == movement.resolved {
+                "Blocked"
+            } else {
+                "Moved"
+            };
+            write!(
+                out,
+                ",\"fromX\":{},\"fromY\":{},\"intentX\":{},\"intentY\":{},\"outcome\":\"{outcome}\"",
+                movement.from.x, movement.from.y, movement.intended.x, movement.intended.y
+            )?;
+        }
+        write!(out, "}}")?;
+    }
+    writeln!(out, "]}}")
+}
+
+fn serve(input: impl BufRead, mut output: impl Write) -> io::Result<Simulation> {
+    let mut sim = Simulation::new(Config {
+        seed: 42,
+        ticks: u64::MAX,
+    });
+    let mut metrics = None;
+    for line in input.lines() {
+        let line = line?;
+        match line.as_str() {
+            "snapshot" => {}
+            "tick" => {
+                if let Some(tick) = sim.tick() {
+                    metrics = Some(tick);
+                }
+            }
+            reset if reset.starts_with("seed ") => match reset[5..].parse::<u64>() {
+                Ok(seed) => {
+                    sim = Simulation::new(Config {
+                        seed,
+                        ticks: u64::MAX,
+                    });
+                    metrics = None;
+                }
+                Err(_) => {
+                    writeln!(output, "{{\"error\":\"Invalid seed\"}}")?;
+                    output.flush()?;
+                    continue;
+                }
+            },
+            _ => {
+                writeln!(output, "{{\"error\":\"Unknown command\"}}")?;
+                output.flush()?;
+                continue;
+            }
+        }
+        snapshot(&mut output, &sim, metrics.as_ref())?;
+        output.flush()?;
+    }
+    Ok(sim)
+}
+
+fn main() -> io::Result<()> {
+    serve(io::stdin().lock(), io::BufWriter::new(io::stdout().lock()))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn viewer_commands_match_headless_state_and_inspection_is_read_only() {
+        let mut script = String::from("seed 71\nsnapshot\n");
+        let mut plain = String::from("seed 71\n");
+        let mut headless = Simulation::new(Config {
+            seed: 71,
+            ticks: u64::MAX,
+        });
+        for _ in 0..64 {
+            script.push_str("tick\nsnapshot\nsnapshot\n");
+            plain.push_str("tick\n");
+            headless.tick().unwrap();
+        }
+        let mut inspected = Vec::new();
+        let viewer = serve(script.as_bytes(), &mut inspected).unwrap();
+        assert_eq!(viewer, headless);
+        assert_eq!(viewer, serve(plain.as_bytes(), io::sink()).unwrap());
+        let inspected = String::from_utf8(inspected).unwrap();
+        let snapshots: Vec<_> = inspected.lines().collect();
+        assert_eq!(snapshots[0], snapshots[1]);
+        for chunk in snapshots[2..].as_chunks::<3>().0 {
+            assert_eq!(chunk[0], chunk[1]);
+            assert_eq!(chunk[1], chunk[2]);
+        }
+    }
+}
