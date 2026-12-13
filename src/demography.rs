@@ -1,7 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    SIDE,
+    World,
     agent::{Agent, Lifecycle, Position},
     config::Config,
     splitmix64,
@@ -56,19 +56,21 @@ impl Reproduction {
         }
     }
 
-    pub fn apply(&mut self, agents: &mut Vec<Agent>, config: Config) -> Births {
+    pub fn apply(&mut self, agents: &mut Vec<Agent>, world: &World, config: Config) -> Births {
         let mut births = Births::default();
         if !config.reproduction {
             return births;
         }
-        let mut occupied = [false; SIDE * SIDE];
-        for agent in agents.iter() {
-            let pos = agent.position();
-            occupied[pos.y * SIDE + pos.x] = true;
-        }
+        let occupied: BTreeSet<_> = agents
+            .iter()
+            .map(|agent| {
+                let p = agent.position();
+                (p.y, p.x)
+            })
+            .collect();
 
         let required = config.birth_cost + config.offspring_food;
-        let mut proposals = BTreeMap::<usize, Vec<usize>>::new();
+        let mut proposals = BTreeMap::<(i32, i32), Vec<usize>>::new();
         for (index, agent) in agents.iter().enumerate() {
             let life = agent.lifecycle.expect("reproducing agent has lifecycle");
             if agent.food < required
@@ -78,17 +80,12 @@ impl Reproduction {
                 continue;
             }
             let Position { x, y } = agent.position();
-            let tile = y * SIDE + x;
-            let mut neighbors = [
-                x.checked_sub(1).map(|_| tile - 1),
-                (x + 1 < SIDE).then_some(tile + 1),
-                y.checked_sub(1).map(|_| tile - SIDE),
-                (y + 1 < SIDE).then_some(tile + SIDE),
-            ]
-            .into_iter()
-            .flatten()
-            .filter(|&pos| !occupied[pos])
-            .collect::<Vec<_>>();
+            let mut neighbors = [(y, x - 1), (y, x + 1), (y - 1, x), (y + 1, x)]
+                .into_iter()
+                .filter(|&(y, x)| {
+                    !occupied.contains(&(y, x)) && world.tile_at(Position { x, y }).is_some()
+                })
+                .collect::<Vec<_>>();
             if !neighbors.is_empty() {
                 let destination = neighbors
                     .swap_remove(sample(&mut self.birth_rng, neighbors.len() as u64) as usize);
@@ -96,7 +93,7 @@ impl Reproduction {
             }
         }
 
-        for (tile, parents) in proposals {
+        for ((y, x), parents) in proposals {
             let Some(next_id) = self.next_id.checked_add(1) else {
                 break;
             };
@@ -110,10 +107,7 @@ impl Reproduction {
             let life = parent.lifecycle.expect("reproducing agent has lifecycle");
             let child = Agent {
                 id: self.next_id,
-                position: Position {
-                    x: tile % SIDE,
-                    y: tile / SIDE,
-                },
+                position: Position { x, y },
                 food: config.offspring_food,
                 vision: mutate(
                     parent.vision as u64,
@@ -155,7 +149,7 @@ mod tests {
     use super::*;
     use crate::World;
 
-    fn founder(world: &World, id: u64, x: usize, y: usize, age: u64, food: u32) -> Agent {
+    fn founder(world: &World, id: u64, x: i32, y: i32, age: u64, food: u32) -> Agent {
         let mut agent = Agent::new(id, Position { x, y }, world).unwrap();
         agent.food = food;
         agent.lifecycle = Some(Lifecycle {
@@ -177,13 +171,13 @@ mod tests {
         for (age, food) in [(19, 30), (21, 30), (20, 29)] {
             let mut agents = vec![founder(&world, 0, 0, 0, age, food)];
             assert_eq!(
-                Reproduction::new(config).apply(&mut agents, config),
+                Reproduction::new(config).apply(&mut agents, &world, config),
                 Births::default()
             );
             assert_eq!(agents[0].food, food);
         }
         let mut agents = vec![founder(&world, 0, 0, 0, 20, 30)];
-        let births = Reproduction::new(config).apply(&mut agents, config);
+        let births = Reproduction::new(config).apply(&mut agents, &world, config);
         assert_eq!(
             births,
             Births {
@@ -223,7 +217,10 @@ mod tests {
         };
         let (mut a, mut b) = (initial(), initial());
         let (mut ra, mut rb) = (Reproduction::new(config), Reproduction::new(config));
-        assert_eq!(ra.apply(&mut a, config), rb.apply(&mut b, config));
+        assert_eq!(
+            ra.apply(&mut a, &world, config),
+            rb.apply(&mut b, &world, config)
+        );
         assert_eq!(a, b);
         assert_eq!(a.len(), 7);
         assert_eq!(a[6].position(), Position { x: 2, y: 0 });
@@ -233,7 +230,7 @@ mod tests {
         a.pop();
         a[0].food = 30;
         a[1].food = 30;
-        ra.apply(&mut a, config);
+        ra.apply(&mut a, &world, config);
         assert_eq!(a[6].id, 7);
     }
 

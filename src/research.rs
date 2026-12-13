@@ -1,4 +1,4 @@
-use crate::{SIDE, simulation::Simulation};
+use crate::simulation::Simulation;
 
 #[derive(Debug, PartialEq)]
 pub struct ResearchMetrics {
@@ -15,6 +15,7 @@ impl ResearchMetrics {
         let mut stats = Self::from_food(
             sim.agents().iter().map(|agent| agent.food).collect(),
             sim.config().population,
+            sim.world().generated_area(),
         );
         if sim.config().demographics && sim.config().population > 0 {
             let founders = sim
@@ -27,7 +28,7 @@ impl ResearchMetrics {
         stats
     }
 
-    fn from_food(mut food: Vec<u32>, initial_population: usize) -> Self {
+    fn from_food(mut food: Vec<u32>, initial_population: usize, area: usize) -> Self {
         food.sort_unstable();
         let n = food.len();
         let total: u64 = food.iter().copied().map(u64::from).sum();
@@ -38,7 +39,7 @@ impl ResearchMetrics {
             .sum();
         Self {
             survival: (initial_population > 0).then(|| n as f64 / initial_population as f64),
-            density: n as f64 / (SIDE * SIDE) as f64,
+            density: n as f64 / area as f64,
             mean: (n > 0).then(|| total as f64 / n as f64),
             median: (n > 0).then(|| (f64::from(food[(n - 1) / 2]) + f64::from(food[n / 2])) / 2.0),
             maximum: food.last().copied(),
@@ -82,7 +83,7 @@ mod tests {
         assert_eq!(ResearchMetrics::collect(&empty).median, None);
         let zero = Simulation::new(Config::default().with_options("initial_food=0").unwrap());
         assert_eq!(ResearchMetrics::collect(&zero).gini, None);
-        let metrics = ResearchMetrics::from_food(vec![3, 0], 2);
+        let metrics = ResearchMetrics::from_food(vec![3, 0], 2, 4096);
         assert_eq!(metrics.gini, Some(0.5));
         assert_eq!(metrics.median, Some(1.5));
         assert_eq!(metrics.maximum, Some(3));

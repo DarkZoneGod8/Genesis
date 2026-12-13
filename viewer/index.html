@@ -40,12 +40,14 @@
 <label>Metabolism min <input name='metabolism_min' value='1' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
 <label>Metabolism max <input name='metabolism_max' value='3' pattern='[0-9]{1,20}' inputmode='numeric' required></label>
 </div></details>
+<label>World <select name="expandable"><option value="0">Fixed</option><option value="1">Expandable</option></select></label>
+<label>Chunk budget <input name="chunk_budget" value="16" pattern="[0-9]{1,3}" inputmode="numeric" required></label>
 <button id="reset" disabled>Restart with settings</button>
 </form>
-<button id="fit">Fit map</button>
+<button id="fit">Fit map</button><label><input id="chunk-lines" type="checkbox" checked> Chunk boundaries</label>
 </div>
 <canvas id="world" tabindex="0" aria-label="World map. Drag to pan, wheel to zoom, click an agent to inspect."></canvas>
-<div class="legend"><span>Drag to pan · Wheel to zoom · Click to inspect</span><span>Food <i></i> 0–20 · <b>●</b> Agent</span></div>
+<div class="legend"><span>Drag to pan · Wheel to zoom · Click to inspect</span><span>Food <i></i> 0–20 · <b>●</b> Agent · Hatched: ungenerated</span></div>
 <p id="error" role="status"></p>
 </section>
 <aside>

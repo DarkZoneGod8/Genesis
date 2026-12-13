@@ -1,7 +1,7 @@
 const byId = (id) => document.getElementById(id);
 const map = byId('world');
 const ctx = map.getContext('2d');
-const camera = { x: 0, y: 0, zoom: 1 };
+const camera = { x: 0, y: 0, zoom: 1, cx: 32, cy: 32, span: 64 };
 let state, selected, drag;
 let history = [], playing = false, pending = false, timer;
 const series = [
@@ -26,9 +26,21 @@ const series = [
 
 function layout() {
   const width = map.clientWidth, height = map.clientHeight;
-  const tile = Math.min(width, height) / (state?.side ?? 64) * camera.zoom;
-  const size = tile * (state?.side ?? 64);
-  return { width, height, tile, x: (width - size) / 2 + camera.x, y: (height - size) / 2 + camera.y };
+  const tile = Math.min(width, height) / camera.span * camera.zoom;
+  return { width, height, tile, x: width / 2 - camera.cx * tile + camera.x,
+    y: height / 2 - camera.cy * tile + camera.y };
+}
+
+function fitMap() {
+  if (!state) return;
+  const side = state.side;
+  const xs = state.chunks.map((chunk) => chunk.x);
+  const ys = state.chunks.map((chunk) => chunk.y);
+  const left = Math.min(...xs) * side, right = (Math.max(...xs) + 1) * side;
+  const top = Math.min(...ys) * side, bottom = (Math.max(...ys) + 1) * side;
+  Object.assign(camera, { x: 0, y: 0, zoom: 1, cx: (left + right) / 2,
+    cy: (top + bottom) / 2, span: Math.max(right - left, bottom - top) });
+  drawMap();
 }
 
 function drawMap() {
@@ -38,10 +50,39 @@ function drawMap() {
   map.width = Math.round(width * ratio);
   map.height = Math.round(height * ratio);
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  for (let i = 0; i < state.tiles.length; i++) {
-    const f = state.tiles[i] / 20;
-    ctx.fillStyle = `rgb(${24 + 127 * f},${35 + 180 * f},${36 + 46 * f})`;
-    ctx.fillRect(x + (i % state.side) * tile, y + Math.floor(i / state.side) * tile, Math.max(1, tile - 0.45), Math.max(1, tile - 0.45));
+  ctx.fillStyle = '#101819';
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = '#273335';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let offset = -height; offset < width; offset += 14) {
+    ctx.moveTo(offset, 0);
+    ctx.lineTo(offset + height, height);
+  }
+  ctx.stroke();
+  const side = state.side;
+  const generated = new Set(state.chunks.map((chunk) => chunk.x + ':' + chunk.y));
+  for (const chunk of state.chunks) {
+    const left = x + chunk.x * side * tile, top = y + chunk.y * side * tile;
+    if (left >= width || top >= height || left + side * tile <= 0 || top + side * tile <= 0) continue;
+    ctx.fillStyle = '#182324';
+    ctx.fillRect(left, top, side * tile, side * tile);
+    const startX = Math.max(0, Math.floor(-left / tile));
+    const endX = Math.min(side, Math.ceil((width - left) / tile));
+    const startY = Math.max(0, Math.floor(-top / tile));
+    const endY = Math.min(side, Math.ceil((height - top) / tile));
+    for (let row = startY; row < endY; row++) {
+      for (let col = startX; col < endX; col++) {
+        const food = chunk.tiles[row * side + col] / 20;
+        ctx.fillStyle = `rgb(${24 + 127 * food},${35 + 180 * food},${36 + 46 * food})`;
+        const size = tile > 3 ? tile - 0.45 : tile;
+        ctx.fillRect(left + col * tile, top + row * tile, size, size);
+      }
+    }
+    if (byId('chunk-lines').checked) {
+      ctx.strokeStyle = '#9cc8ba';
+      ctx.strokeRect(left, top, side * tile, side * tile);
+    }
   }
   const agent = state.agents.find((item) => item.id === selected);
   if (agent) {
@@ -50,7 +91,7 @@ function drawMap() {
     for (let dy = -agent.vision; dy <= agent.vision; dy++) {
       for (let dx = -agent.vision + Math.abs(dy); dx <= agent.vision - Math.abs(dy); dx++) {
         const tx = agent.x + dx, ty = agent.y + dy;
-        if (tx < 0 || ty < 0 || tx >= state.side || ty >= state.side) continue;
+        if (!generated.has(Math.floor(tx / side) + ':' + Math.floor(ty / side))) continue;
         ctx.fillRect(x + tx * tile, y + ty * tile, tile, tile);
         ctx.strokeRect(x + tx * tile, y + ty * tile, tile, tile);
       }
@@ -104,7 +145,7 @@ function inspect() {
 const percent = (value) => value == null ? "—" : (100 * value).toFixed(2) + "%";
 function render() {
   fields(byId('metrics'), [['Tick', state.tick], ['Run', state.finished ? 'Finished' : 'Active'], ['Seed', state.seed], ['Landscape', state.landscape], ['Population', state.population], ['Survival', percent(state.survival)], ['Density', percent(state.density)], ['Gini', state.gini?.toFixed(4) ?? '—'], ['Median inventory', state.median ?? '—'], ['Movement frequency', percent(state.frequency)],
-    ['Births / total', state.births + ' / ' + state.totalBirths], ['Starvation / old age', state.starvation + ' / ' + state.oldAge], ['Max generation', state.generation], ['Mean age', state.meanAge?.toFixed(1) ?? '-'], ['Mean vision', state.meanVision?.toFixed(2) ?? '-'], ['Mean metabolism', state.meanMetabolism?.toFixed(2) ?? '-'], ['Environmental food', state.environmental], ['Carried food', state.carried],
+    ['Births / total', state.births + ' / ' + state.totalBirths], ['Starvation / old age', state.starvation + ' / ' + state.oldAge], ['Max generation', state.generation], ['Mean age', state.meanAge?.toFixed(1) ?? '-'], ['Mean vision', state.meanVision?.toFixed(2) ?? '-'], ['Mean metabolism', state.meanMetabolism?.toFixed(2) ?? '-'], ['Chunks / tiles', state.chunkCount + ' / ' + state.area], ['New chunks', state.newChunks], ['New food / capacity', state.generatedFood + ' / ' + state.generatedCapacity], ['Boundary crossings', state.crossings], ['Environmental food', state.environmental], ['Carried food', state.carried],
     ['Deaths this tick', state.deaths], ['Total deaths', state.cumulative], ['Successful moves', state.moved]]);
   inspect();
   for (const { key, color, scale, canvas, ctx: chart } of series) {
@@ -153,7 +194,9 @@ async function request(path, method = 'POST') {
       history = [];
       selected = undefined;
     }
+    const refit = !state || path.startsWith('/restart');
     state = next;
+    if (refit) fitMap();
     if (state.finished) playing = false;
     history.push({ population: state.population, environmental: state.environmental, carried: state.carried });
     if (history.length > 240) history.shift();
@@ -178,7 +221,8 @@ byId('restart').onsubmit = (event) => {
   schedule();
   request('/restart?' + new URLSearchParams(new FormData(event.currentTarget)).toString());
 };
-byId('fit').onclick = () => { Object.assign(camera, { x: 0, y: 0, zoom: 1 }); drawMap(); };
+byId('fit').onclick = fitMap;
+byId('chunk-lines').onchange = drawMap;
 new ResizeObserver(drawMap).observe(map);
 map.addEventListener('wheel', (event) => {
   event.preventDefault();

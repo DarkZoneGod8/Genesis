@@ -52,7 +52,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && req.headers.origin === origin) {
       if (url.pathname === '/tick') return send(200, await command('tick'), 'application/json');
       if (url.pathname === '/restart') {
-        const keys = ['seed', 'ticks', 'population', 'initial_food', 'vision', 'metabolism', 'harvest', 'regeneration', 'landscape', 'demographics', 'initial_age', 'lifespan', 'maturity', 'reproduction', 'birth_interval', 'birth_cost', 'offspring_food', 'mutation_per_mille', 'vision_mutation', 'metabolism_mutation', 'vision_min', 'vision_max', 'metabolism_min', 'metabolism_max'];
+        const keys = ['seed', 'ticks', 'population', 'initial_food', 'vision', 'metabolism', 'harvest', 'regeneration', 'landscape', 'demographics', 'initial_age', 'lifespan', 'maturity', 'reproduction', 'birth_interval', 'birth_cost', 'offspring_food', 'mutation_per_mille', 'vision_mutation', 'metabolism_mutation', 'vision_min', 'vision_max', 'metabolism_min', 'metabolism_max', 'expandable', 'chunk_budget'];
         const settings = [];
         for (const [key, value] of url.searchParams) {
           if (!keys.includes(key) || (key === 'landscape'

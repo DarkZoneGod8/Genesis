@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod chunks;
 mod config;
 mod demography;
 pub mod landscape;
@@ -17,6 +18,7 @@ pub const MAX_CAPACITY: u32 = 20;
 #[derive(Debug, PartialEq, Eq)]
 pub struct World {
     rows: Vec<Vec<Tile>>,
+    extra: std::collections::BTreeMap<chunks::ChunkCoord, Vec<Vec<Tile>>>,
 }
 
 impl World {
@@ -36,39 +38,58 @@ impl World {
                     .collect()
             })
             .collect();
-        Self { rows }
+        Self {
+            rows,
+            extra: Default::default(),
+        }
     }
 
     pub fn tile(&self, x: usize, y: usize) -> Option<&Tile> {
         self.rows.get(y)?.get(x)
     }
 
-    pub(crate) fn harvest(&mut self, x: usize, y: usize, limit: u32) -> u32 {
-        let tile = &mut self.rows[y][x];
+    pub(crate) fn harvest(&mut self, position: agent::Position, limit: u32) -> u32 {
+        let (chunk, x, y) = chunks::locate(position);
+        let rows = if chunk == chunks::ChunkCoord::ORIGIN {
+            &mut self.rows
+        } else {
+            self.extra
+                .get_mut(&chunk)
+                .expect("agent occupies generated land")
+        };
+        let tile = &mut rows[y][x];
         let amount = tile.food.min(limit);
         tile.food -= amount;
         amount
     }
 
     /// Apply one tick of food regrowth across the world.
-    pub fn regrow_food(&mut self) -> u32 {
+    pub fn regrow_food(&mut self) -> u64 {
         self.regrow_at_rate(1)
     }
 
-    pub(crate) fn regrow_at_rate(&mut self, rate: u32) -> u32 {
+    pub(crate) fn regrow_at_rate(&mut self, rate: u32) -> u64 {
         let mut regenerated = 0;
-        for tile in self.rows.iter_mut().flatten() {
+        for tile in self
+            .rows
+            .iter_mut()
+            .chain(self.extra.values_mut().flatten())
+            .flatten()
+        {
             if tile.food < tile.capacity {
                 let amount = rate.min(tile.capacity - tile.food);
                 tile.food += amount;
-                regenerated += amount;
+                regenerated += u64::from(amount);
             }
         }
         regenerated
     }
 
-    pub fn total_food(&self) -> u32 {
-        self.rows.iter().flatten().map(|tile| tile.food).sum()
+    pub fn total_food(&self) -> u64 {
+        self.chunks()
+            .flat_map(|(_, rows)| rows.iter().flatten())
+            .map(|tile| u64::from(tile.food))
+            .sum()
     }
 }
 
@@ -110,7 +131,7 @@ mod tests {
                 let tile = world.tile(x, y).unwrap();
                 assert_eq!(tile.food, tile.capacity);
                 assert!(tile.capacity <= 20);
-                expected += tile.food;
+                expected += u64::from(tile.food);
             }
         }
         assert_eq!(world.total_food(), expected);

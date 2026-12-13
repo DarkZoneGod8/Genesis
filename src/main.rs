@@ -55,11 +55,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     let mut output = BufWriter::new(output);
     let mut simulation = Simulation::try_new(config)?;
-    let demographic_csv = config.demographics;
+    const WORLD_COLUMNS: &str = "initial_generated_food,initial_generated_capacity,new_generated_food,new_generated_capacity,generated_chunks,new_chunks,generated_area,cross_boundary_movements";
+    let demographic_csv = config.demographics || config.expandable;
+    let world_header = if config.expandable {
+        format!(",{WORLD_COLUMNS}")
+    } else {
+        String::new()
+    };
     if demographic_csv {
         writeln!(
             output,
-            "schema_version,{},{},{LIFECYCLE_COLUMNS}",
+            "schema_version,{},{},{LIFECYCLE_COLUMNS}{world_header}",
             Metrics::CSV_HEADER,
             ResearchMetrics::CSV_COLUMNS
         )?;
@@ -80,7 +86,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             row.clear();
             metrics.write_csv(&mut row)?;
             row.pop(); // Remove the newline before appending research columns.
-            write!(output, "{},", if demographic_csv { 3 } else { 2 })?;
+            write!(
+                output,
+                "{},",
+                if config.expandable {
+                    4
+                } else if demographic_csv {
+                    3
+                } else {
+                    2
+                }
+            )?;
             output.write_all(&row)?;
             let frequency = (starting_population > 0)
                 .then(|| metrics.successful_movements as f64 / starting_population as f64);
@@ -102,6 +118,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     metrics.death_food_discarded,
                     metrics.max_generation,
                     PopulationTraits::collect(&simulation).csv()
+                )?;
+            }
+            if config.expandable {
+                write!(
+                    output,
+                    ",{},{},{},{},{},{},{},{}",
+                    metrics.initial_generated_food,
+                    metrics.initial_generated_capacity,
+                    metrics.new_generated_food,
+                    metrics.new_generated_capacity,
+                    metrics.generated_chunks,
+                    metrics.new_chunks,
+                    metrics.generated_area,
+                    metrics.cross_boundary_movements
                 )?;
             }
             writeln!(output)?;

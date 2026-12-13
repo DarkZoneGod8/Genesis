@@ -97,9 +97,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 config
             });
             let result = config.and_then(|config| {
-                if config.demographics {
+                if config.demographics || config.expandable {
                     return Err(
-                        "M1 batch schema requires demographics=0; use the M2.1 runner".into(),
+                        "M1 batch schema requires fixed worlds and demographics=0; use the corresponding M2 runner".into(),
                     );
                 }
                 Simulation::try_new(config).map(|sim| (config, sim))

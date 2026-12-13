@@ -11,6 +11,8 @@ pub struct Config {
     pub harvest: u32,
     pub regeneration: u32,
     pub landscape: Landscape,
+    pub expandable: bool,
+    pub chunk_budget: usize,
     pub demographics: bool,
     pub initial_age: u64,
     pub lifespan: u64,
@@ -40,6 +42,8 @@ impl Default for Config {
             harvest: 3,
             regeneration: 1,
             landscape: Landscape::Random,
+            expandable: false,
+            chunk_budget: 16,
             demographics: false,
             initial_age: 0,
             lifespan: 200,
@@ -97,6 +101,12 @@ impl Config {
         {
             return Err("invalid trait bounds or founder traits outside mutation bounds".into());
         }
+        if !(1..=256).contains(&self.chunk_budget) {
+            return Err("chunk_budget must be 1 through 256, including the initial chunk".into());
+        }
+        if self.expandable && self.landscape != Landscape::Random {
+            return Err("expandable worlds currently require landscape=random".into());
+        }
         Ok(self)
     }
 
@@ -122,6 +132,14 @@ impl Config {
                 "harvest" => self.harvest = number(key, value)?,
                 "regeneration" => self.regeneration = number(key, value)?,
                 "landscape" => self.landscape = value.parse()?,
+                "expandable" => {
+                    self.expandable = match value {
+                        "0" => false,
+                        "1" => true,
+                        _ => return Err("expandable must be 0 or 1".into()),
+                    }
+                }
+                "chunk_budget" => self.chunk_budget = number(key, value)?,
                 "demographics" => {
                     self.demographics = match value {
                         "0" => false,
@@ -170,6 +188,9 @@ mod tests {
             "landscape=other",
             "ticks=0 ticks=1",
             "unknown=1",
+            "expandable=1 landscape=clustered",
+            "expandable=1 chunk_budget=0",
+            "chunk_budget=257",
             "harvest",
         ] {
             assert!(

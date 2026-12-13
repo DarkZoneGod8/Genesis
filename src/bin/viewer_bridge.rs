@@ -13,20 +13,39 @@ fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) ->
     });
     write!(
         out,
-        "{{\"side\":{SIDE},\"tick\":{},\"population\":{},\"environmental\":{},\"carried\":{carried},\"deaths\":{deaths},\"cumulative\":{cumulative},\"moved\":{moved},\"tiles\":[",
+        "{{\"side\":{SIDE},\"tick\":{},\"population\":{},\"environmental\":{},\"carried\":{carried},\"deaths\":{deaths},\"cumulative\":{cumulative},\"moved\":{moved},\"chunks\":[",
         sim.completed_ticks(),
         agents.len(),
         world.total_food()
     )?;
-    for index in 0..SIDE * SIDE {
+    for (index, (coord, rows)) in world.chunks().enumerate() {
         if index != 0 {
             write!(out, ",")?;
         }
-        let tile = world
-            .tile(index % SIDE, index / SIDE)
-            .expect("valid grid index");
-        write!(out, "{}", tile.food)?;
+        write!(out, "{{\"x\":{},\"y\":{},\"tiles\":[", coord.x, coord.y)?;
+        for (offset, tile) in rows.iter().flatten().enumerate() {
+            if offset != 0 {
+                write!(out, ",")?;
+            }
+            write!(out, "{}", tile.food)?;
+        }
+        write!(out, "]}}")?;
     }
+    let (new_chunks, generated_food, generated_capacity, crossings) =
+        metrics.map_or((0, 0, 0, 0), |m| {
+            (
+                m.new_chunks,
+                m.new_generated_food,
+                m.new_generated_capacity,
+                m.cross_boundary_movements,
+            )
+        });
+    write!(
+        out,
+        "],\"chunkCount\":{},\"area\":{},\"newChunks\":{new_chunks},\"generatedFood\":{generated_food},\"generatedCapacity\":{generated_capacity},\"crossings\":{crossings}",
+        world.chunk_count(),
+        world.generated_area()
+    )?;
     let settings = sim.config();
     let research = ResearchMetrics::collect(sim);
     let decimal = |value: Option<f64>| {
@@ -51,7 +70,7 @@ fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) ->
         });
     write!(
         out,
-        "],\"births\":{births},\"totalBirths\":{total_births},\"starvation\":{starvation},\"oldAge\":{old_age},\"generation\":{generation},\"meanAge\":{},\"meanVision\":{},\"meanMetabolism\":{},\"harvest\":{}",
+        ",\"births\":{births},\"totalBirths\":{total_births},\"starvation\":{starvation},\"oldAge\":{old_age},\"generation\":{generation},\"meanAge\":{},\"meanVision\":{},\"meanMetabolism\":{},\"harvest\":{}",
         decimal(traits.mean_age),
         decimal(traits.mean_vision),
         decimal(traits.mean_metabolism),
@@ -184,13 +203,18 @@ mod tests {
 
     #[test]
     fn viewer_commands_match_headless_state_and_inspection_is_read_only() {
-        let mut script = String::from("seed 71\nsnapshot\n");
-        let mut plain = String::from("seed 71\n");
-        let mut headless = Simulation::new(Config {
-            seed: 71,
-            ticks: u64::MAX,
-            ..Config::default()
-        });
+        verify_replay("seed=71 ticks=64", 1);
+    }
+
+    #[test]
+    fn expandable_viewer_inspection_cannot_generate_chunks() {
+        verify_replay("seed=71 ticks=64 expandable=1 chunk_budget=5", 5);
+    }
+
+    fn verify_replay(config_text: &str, expected_chunks: usize) {
+        let mut script = format!("config {config_text}\nsnapshot\n");
+        let mut plain = format!("config {config_text}\n");
+        let mut headless = Simulation::new(Config::default().with_options(config_text).unwrap());
         for _ in 0..64 {
             script.push_str("tick\nsnapshot\nsnapshot\n");
             plain.push_str("tick\n");
@@ -199,6 +223,7 @@ mod tests {
         let mut inspected = Vec::new();
         let viewer = serve(script.as_bytes(), &mut inspected).unwrap();
         assert_eq!(viewer, headless);
+        assert_eq!(viewer.world().chunk_count(), expected_chunks);
         assert_eq!(viewer, serve(plain.as_bytes(), io::sink()).unwrap());
         let inspected = String::from_utf8(inspected).unwrap();
         let snapshots: Vec<_> = inspected.lines().collect();

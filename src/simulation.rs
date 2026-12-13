@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use crate::agent::{
     Agent, Lifecycle, Position, food_phases, movement_intentions, resolve_moves, spawn_population,
 };
-use crate::{World, demography::Reproduction};
+use crate::{World, chunks::locate, demography::Reproduction};
 
 pub use crate::config::Config;
 
@@ -17,6 +17,8 @@ pub struct Simulation {
     movement_rng: u64,
     cumulative_deaths: u64,
     reproduction: Reproduction,
+    initial_food: u64,
+    initial_capacity: u64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -31,9 +33,9 @@ pub struct Movement {
 pub struct Metrics {
     pub tick: u64,
     pub living_population: usize,
-    pub environmental_food: u32,
+    pub environmental_food: u64,
     pub agent_food: u64,
-    pub food_regenerated: u32,
+    pub food_regenerated: u64,
     pub food_harvested: u64,
     pub food_consumed: u64,
     pub deaths: usize,
@@ -47,6 +49,14 @@ pub struct Metrics {
     pub reproduction_transfer: u64,
     pub max_generation: u64,
     pub successful_movements: usize,
+    pub cross_boundary_movements: usize,
+    pub initial_generated_food: u64,
+    pub initial_generated_capacity: u64,
+    pub new_generated_food: u64,
+    pub new_generated_capacity: u64,
+    pub generated_chunks: usize,
+    pub new_chunks: usize,
+    pub generated_area: usize,
 }
 
 impl Metrics {
@@ -102,6 +112,8 @@ impl Simulation {
         Ok(Self {
             config,
             last_moves: Vec::new(),
+            initial_food: world.total_food(),
+            initial_capacity: world.total_capacity(),
             world,
             agents,
             completed_ticks: 0,
@@ -135,6 +147,16 @@ impl Simulation {
         if self.completed_ticks == self.config.ticks {
             return None;
         }
+        let generated = if self.config.expandable {
+            self.world.prepare(
+                self.config.seed,
+                self.config.chunk_budget,
+                &self.agents,
+                self.config.reproduction,
+            )
+        } else {
+            Default::default()
+        };
         let food_regenerated = self.world.regrow_at_rate(self.config.regeneration);
         let intentions = movement_intentions(&self.agents, &self.world);
         self.last_moves.clear();
@@ -154,6 +176,14 @@ impl Simulation {
         for (movement, agent) in self.last_moves.iter_mut().zip(&self.agents) {
             movement.resolved = agent.position();
         }
+        let cross_boundary_movements = if self.config.expandable {
+            self.last_moves
+                .iter()
+                .filter(|movement| locate(movement.from).0 != locate(movement.resolved).0)
+                .count()
+        } else {
+            0
+        };
         let food = food_phases(&mut self.world, &mut self.agents, self.config.harvest);
         let mut old_age_deaths = 0;
         let mut death_food_discarded = 0;
@@ -172,7 +202,9 @@ impl Simulation {
         }
         let deaths = food.deaths + old_age_deaths;
         self.cumulative_deaths += deaths as u64;
-        let births = self.reproduction.apply(&mut self.agents, self.config);
+        let births = self
+            .reproduction
+            .apply(&mut self.agents, &self.world, self.config);
 
         let metrics = Metrics {
             tick: self.completed_ticks + 1,
@@ -193,6 +225,14 @@ impl Simulation {
             reproduction_transfer: births.transferred_food,
             max_generation: self.reproduction.max_generation,
             successful_movements,
+            cross_boundary_movements,
+            initial_generated_food: self.initial_food,
+            initial_generated_capacity: self.initial_capacity,
+            new_generated_food: generated.food,
+            new_generated_capacity: generated.capacity,
+            generated_chunks: self.world.chunk_count(),
+            new_chunks: generated.chunks,
+            generated_area: self.world.generated_area(),
         };
         self.completed_ticks = metrics.tick;
         Some(metrics)
@@ -220,7 +260,7 @@ mod tests {
             let mut occupied = std::collections::BTreeSet::new();
             for agent in &first.agents {
                 let position = agent.position();
-                assert!(first.world.tile(position.x, position.y).is_some());
+                assert!(first.world.tile_at(position).is_some());
                 assert!(occupied.insert((position.x, position.y)));
             }
         }
@@ -236,7 +276,7 @@ mod tests {
             ..Config::default()
         });
         let capacity = sim.world.total_food();
-        let mut environmental = u64::from(capacity);
+        let mut environmental = capacity;
         let mut carried = 1_000;
         for _ in 0..32 {
             let eligible = sim
@@ -249,8 +289,8 @@ mod tests {
             let metrics = sim.tick().unwrap();
             assert_eq!(metrics.food_regenerated as usize, eligible);
             assert_eq!(
-                u64::from(metrics.environmental_food) + metrics.food_harvested,
-                environmental + u64::from(metrics.food_regenerated)
+                metrics.environmental_food + metrics.food_harvested,
+                environmental + metrics.food_regenerated
             );
             assert_eq!(
                 metrics.agent_food + metrics.food_consumed,
@@ -263,7 +303,7 @@ mod tests {
                     .flatten()
                     .all(|tile| tile.food <= tile.capacity)
             );
-            environmental = u64::from(metrics.environmental_food);
+            environmental = metrics.environmental_food;
             carried = metrics.agent_food;
         }
     }
@@ -412,7 +452,7 @@ mod lifecycle_tests {
         let mut generation = 0;
         for _ in 0..config.ticks {
             let before_population = a.agents().len();
-            let before_food = u64::from(a.world().total_food())
+            let before_food = a.world().total_food()
                 + a.agents()
                     .iter()
                     .map(|agent| u64::from(agent.food))
@@ -425,12 +465,12 @@ mod lifecycle_tests {
                 before_population + tick.births
             );
             assert_eq!(
-                u64::from(tick.environmental_food)
+                tick.environmental_food
                     + tick.agent_food
                     + tick.food_consumed
                     + tick.reproduction_cost
                     + tick.death_food_discarded,
-                before_food + u64::from(tick.food_regenerated)
+                before_food + tick.food_regenerated
             );
             assert_eq!(tick.reproduction_transfer, 2 * tick.births as u64);
             let mut occupied = BTreeSet::new();
@@ -454,5 +494,56 @@ mod lifecycle_tests {
             generation = tick.max_generation;
         }
         assert!(generation > 1);
+    }
+}
+
+#[cfg(test)]
+mod expandable_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn expandable_replay_keeps_occupancy_and_accounts_for_generated_food() {
+        let config = Config::default().with_options(
+            "ticks=30 expandable=1 chunk_budget=6 demographics=1 reproduction=1 maturity=3 birth_interval=4 birth_cost=1 offspring_food=2"
+        ).unwrap();
+        let (mut a, mut b) = (Simulation::new(config), Simulation::new(config));
+        assert_eq!(a.world().chunk_count(), 1);
+        let mut capacity = a.world().total_capacity();
+        let mut built = 0;
+        let mut crossings = 0;
+        for _ in 0..config.ticks {
+            let opening = a.world().total_food()
+                + a.agents()
+                    .iter()
+                    .map(|agent| u64::from(agent.food))
+                    .sum::<u64>();
+            let previous_count = a.world().chunk_count();
+            let m = a.tick().unwrap();
+            assert_eq!(Some(&m), b.tick().as_ref());
+            assert_eq!(a, b);
+            assert_eq!(
+                m.environmental_food
+                    + m.agent_food
+                    + m.food_consumed
+                    + m.reproduction_cost
+                    + m.death_food_discarded,
+                opening + m.food_regenerated + m.new_generated_food
+            );
+            capacity += m.new_generated_capacity;
+            assert_eq!(a.world().total_capacity(), capacity);
+            assert_eq!(m.generated_chunks, previous_count + m.new_chunks);
+            assert!(m.generated_chunks <= config.chunk_budget);
+            let mut occupied = BTreeSet::new();
+            for agent in a.agents() {
+                let p = agent.position();
+                assert!(occupied.insert((p.x, p.y)));
+                assert!(a.world().tile_at(p).is_some());
+            }
+            built += m.new_chunks;
+            crossings += m.cross_boundary_movements;
+        }
+        assert_eq!(built, config.chunk_budget - 1);
+        assert!(crossings > 0);
     }
 }

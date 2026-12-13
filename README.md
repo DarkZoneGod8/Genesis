@@ -81,3 +81,17 @@ Founders start at age 0, with lifespan 200 and maturity 20. The birth interval i
 In the viewer, expand **Lifecycle and inheritance**, set the options, and choose **Restart with settings**. The current run is unaffected by editing the form. The inspector shows age, lifespan, maturity, generation, parent ID, vision, metabolism, and the shared harvesting limit.
 
 Demographic research runs produce CSV schema 3. The legacy and M1.4 schema 2 outputs remain unchanged with demographics disabled. The [M2.1 report](research/M2.1.md) documents the tick order, accounting, exploratory results, and reproduction commands.
+
+## M2.2 expandable worlds
+
+The default remains a fixed 64 × 64 world. To allow agents to discover new territory:
+
+```powershell
+cargo run --release -- --research "seed=301 ticks=300 expandable=1 chunk_budget=9 demographics=1 reproduction=1" expanding.csv
+```
+
+The budget includes the initial chunk. Its default is 16 and the accepted range is 1–256. Expandable worlds currently require `landscape=random`. The fixed landscape modes retain their original meanings and CSV formats. Expandable runs use schema 4 to record generated food, capacity, area, and boundary crossings separately from regrowth and other simulation flows.
+
+In the browser viewer, choose **Expandable**, enter a chunk budget, select **Random**, and restart. **Fit map** frames the currently generated chunks. Pan and zoom can inspect the entire map, including negative coordinates. A hatched background marks ungenerated space. Chunk outlines can be toggled. Camera controls and inspection do not generate territory.
+
+See the [M2.2 report](research/M2.2.md) for the exact generation trigger, resource accounting, exploratory dataset, and reproduction commands.

@@ -2,8 +2,8 @@ use crate::{SIDE, Tile, World};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Position {
-    pub x: usize,
-    pub y: usize,
+    pub x: i32,
+    pub y: i32,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -28,7 +28,7 @@ pub struct Lifecycle {
 impl Agent {
     /// Create an agent at a valid position in the baseline world.
     pub fn new(id: u64, position: Position, world: &World) -> Option<Self> {
-        world.tile(position.x, position.y)?;
+        world.tile_at(position)?;
         Some(Self {
             id,
             position,
@@ -62,34 +62,38 @@ impl Agent {
         };
         let Position { x: tx, y: ty } = target.position;
         if x != tx {
-            Position {
-                x: if tx > x { x + 1 } else { x - 1 },
+            let step = Position {
+                x: x + if tx > x { 1 } else { -1 },
                 y,
+            };
+            if world.tile_at(step).is_some() {
+                return step;
             }
-        } else if y != ty {
-            Position {
-                x,
-                y: if ty > y { y + 1 } else { y - 1 },
-            }
-        } else {
-            self.position
         }
+        if y != ty {
+            let step = Position {
+                x,
+                y: y + if ty > y { 1 } else { -1 },
+            };
+            if world.tile_at(step).is_some() {
+                return step;
+            }
+        }
+        self.position
     }
 
     /// Copy visible tiles in row-major order, including the current tile.
     pub fn sense(&self, world: &World) -> Vec<Observation> {
         let Position { x, y } = self.position;
         let mut observations = Vec::new();
-        let first_row = y.saturating_sub(self.vision);
-        let last_row = y.saturating_add(self.vision).min(SIDE - 1);
-        for row in first_row..=last_row {
-            let reach = self.vision - y.abs_diff(row);
-            let first_column = x.saturating_sub(reach);
-            let last_column = x.saturating_add(reach).min(SIDE - 1);
-            for column in first_column..=last_column {
-                if let Some(tile) = world.tile(column, row) {
+        let vision = self.vision as i32;
+        for row in y - vision..=y + vision {
+            let reach = vision - (y - row).abs();
+            for column in x - reach..=x + reach {
+                let position = Position { x: column, y: row };
+                if let Some(tile) = world.tile_at(position) {
                     observations.push(Observation {
-                        position: Position { x: column, y: row },
+                        position,
                         tile: *tile,
                     });
                 }
@@ -123,8 +127,8 @@ pub(crate) fn spawn_population(world: &World, seed: u64, population: usize) -> V
             tiles.swap(index, index + offset);
             let tile = tiles[index];
             let position = Position {
-                x: tile % SIDE,
-                y: tile / SIDE,
+                x: (tile % SIDE) as i32,
+                y: (tile / SIDE) as i32,
             };
             Agent::new(index as u64, position, world).expect("placement index is inside the world")
         })
@@ -229,9 +233,8 @@ pub(crate) fn food_phases(
 ) -> FoodAccounting {
     let mut accounting = FoodAccounting::default();
     for agent in agents.iter_mut() {
-        let Position { x, y } = agent.position;
         let limit = harvest.min(u32::MAX - agent.food);
-        let harvested = world.harvest(x, y, limit);
+        let harvested = world.harvest(agent.position, limit);
         agent.food += harvested;
         accounting.harvested += u64::from(harvested);
     }
@@ -304,11 +307,11 @@ mod food_tests {
         let mut hungry = Agent::new(1, Position { x: 1, y: 0 }, &world).unwrap();
         hungry.food = 0;
         let mut agents = vec![fed, hungry];
-        let world_before = u64::from(world.total_food());
+        let world_before = world.total_food();
         let combined_before = world_before + 2;
 
         let report = harvest_and_metabolize(&mut world, &mut agents);
-        let world_after = u64::from(world.total_food());
+        let world_after = world.total_food();
         let carried_after: u64 = agents.iter().map(|agent| u64::from(agent.food)).sum();
 
         assert_eq!(
@@ -331,11 +334,11 @@ mod food_tests {
 mod movement_tests {
     use super::*;
 
-    fn positions(xs: &[usize]) -> Vec<Position> {
+    fn positions(xs: &[i32]) -> Vec<Position> {
         xs.iter().map(|&x| Position { x, y: 0 }).collect()
     }
 
-    fn agents_at(xs: &[usize]) -> Vec<Agent> {
+    fn agents_at(xs: &[i32]) -> Vec<Agent> {
         let world = World::seeded(42);
         positions(xs)
             .into_iter()
