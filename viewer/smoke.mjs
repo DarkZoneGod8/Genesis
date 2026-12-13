@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { resolve } from 'node:path';
+
+const bridge = resolve(process.argv[2] ?? 'target/m23/release/viewer_bridge.exe');
+const server = spawn(process.execPath, ['viewer/server.mjs'], {
+  env: { ...process.env, GENESIS_VIEWER_BRIDGE: bridge },
+  stdio: 'ignore',
+});
+const origin = 'http://127.0.0.1:8765';
+try {
+  let page;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    try { page = await fetch(origin); break; } catch { await delay(100); }
+  }
+  assert.equal(page?.status, 200, 'viewer serves its page');
+  const headers = { origin };
+  const started = await fetch(`${origin}/restart?seed=88&ticks=2&population=5&vision=126&terrain=1&expandable=1&chunk_budget=4`, { method: 'POST', headers });
+  assert.equal(started.status, 200);
+  const snapshot = await started.json();
+  assert.equal(snapshot.terrainEnabled, true);
+  assert.equal(snapshot.chunks[0].elevation.length, 4096);
+  assert.equal(snapshot.chunks[0].terrain.length, 4096);
+  assert.equal(snapshot.terrainCounts.length, 7);
+  const stepped = await (await fetch(`${origin}/tick`, { method: 'POST', headers })).json();
+  const inspected = await (await fetch(`${origin}/snapshot`)).json();
+  assert.equal(stepped.tick, 1);
+  assert.ok(stepped.chunkCount > 1, 'viewer exposes multiple prepared chunks');
+  assert.equal(inspected.tick, 1);
+  console.log(`viewer HTTP smoke passed: status=${page.status}, chunks=${stepped.chunkCount}, tiles=${snapshot.chunks[0].terrain.length}, tick=${inspected.tick}`);
+} finally {
+  server.kill();
+}

@@ -22,15 +22,20 @@ test('camera, chunk borders and signed agent inspection never request a tick', a
     createElement: makeNode,
   };
   globalThis.window = { devicePixelRatio: 1 };
+  nodes.set('overlay', makeNode());
+  nodes.get('overlay').value = 'terrain';
   globalThis.ResizeObserver = class { observe() {} };
   const requests = [];
   globalThis.fetch = async (path, options) => {
     requests.push([path, options.method]);
     return { ok: true, json: async () => ({
       side: 64, tick: 8, chunkCount: 2, area: 8192, population: 1,
-      chunks: [{ x: 0, y: 0, tiles: Array(4096).fill(0) }, { x: -1, y: 0, tiles: Array(4096).fill(3) }],
+      chunks: [
+        { x: 0, y: 0, food: Array(4096).fill(0), capacity: Array(4096).fill(10), elevation: Array(4096).fill(5000), moisture: Array(4096).fill(4000), terrain: Array(4096).fill(2) },
+        { x: -1, y: 0, food: Array(4096).fill(3), capacity: Array(4096).fill(10), elevation: Array(4096).fill(3000), moisture: Array(4096).fill(7000), terrain: Array(4096).fill(3) },
+      ],
       agents: [{ id: 19, x: -1, y: 0, food: 3, vision: 2, metabolism: 1 }],
-      environmental: 12288, carried: 3,
+      environmental: 12288, carried: 3, terrainCounts: [0, 0, 4096, 4096, 0, 0, 0], passableArea: 8192,
     }) };
   };
   await import('./viewer.js');
@@ -43,6 +48,13 @@ test('camera, chunk borders and signed agent inspection never request a tick', a
   const inspector = nodes.get('agent').children[0];
   assert.equal(inspector.children[1].textContent, 19);
   assert.equal(inspector.children[3].textContent, '(-1, 0)');
+
+  const atTile = { ...atAgent, offsetX: 312.5 };
+  map.onpointerdown(atTile);
+  map.onpointerup(atTile);
+  const tileInspector = nodes.get('agent').children[0];
+  assert.equal(tileInspector.children[1].textContent, '(-2, 0)');
+  assert.equal(tileInspector.children[3].textContent, 'Forest');
 
   map.onpointerdown(atAgent);
   map.onpointermove({ ...atAgent, offsetX: 100 });

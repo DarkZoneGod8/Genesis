@@ -83,7 +83,7 @@ impl Reproduction {
             let mut neighbors = [(y, x - 1), (y, x + 1), (y - 1, x), (y + 1, x)]
                 .into_iter()
                 .filter(|&(y, x)| {
-                    !occupied.contains(&(y, x)) && world.tile_at(Position { x, y }).is_some()
+                    !occupied.contains(&(y, x)) && world.passable_at(Position { x, y })
                 })
                 .collect::<Vec<_>>();
             if !neighbors.is_empty() {

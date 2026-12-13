@@ -1,7 +1,8 @@
 use std::io::{self, Write};
 
 use crate::agent::{
-    Agent, Lifecycle, Position, food_phases, movement_intentions, resolve_moves, spawn_population,
+    Agent, Lifecycle, Position, food_phases, movement_intentions, resolve_moves, spawn_on_passable,
+    spawn_population,
 };
 use crate::{World, chunks::locate, demography::Reproduction};
 
@@ -57,6 +58,8 @@ pub struct Metrics {
     pub generated_chunks: usize,
     pub new_chunks: usize,
     pub generated_area: usize,
+    pub terrain_counts: [u64; 7],
+    pub passable_area: u64,
 }
 
 impl Metrics {
@@ -95,8 +98,15 @@ impl Simulation {
 
     pub fn try_new(config: Config) -> Result<Self, String> {
         let config = config.validate()?;
-        let world = World::landscape(config.seed, config.landscape);
-        let mut agents = spawn_population(&world, config.seed, config.population);
+        let mut world = World::landscape(config.seed, config.landscape);
+        if config.terrain {
+            world.generate_terrain_origin(config.seed, config);
+        }
+        let mut agents = if config.terrain {
+            spawn_on_passable(&world, config.seed, config.population)?
+        } else {
+            spawn_population(&world, config.seed, config.population)
+        };
         for agent in &mut agents {
             agent.food = config.initial_food;
             agent.vision = config.vision;
@@ -148,12 +158,7 @@ impl Simulation {
             return None;
         }
         let generated = if self.config.expandable {
-            self.world.prepare(
-                self.config.seed,
-                self.config.chunk_budget,
-                &self.agents,
-                self.config.reproduction,
-            )
+            self.world.prepare_configured(self.config, &self.agents)
         } else {
             Default::default()
         };
@@ -233,6 +238,8 @@ impl Simulation {
             generated_chunks: self.world.chunk_count(),
             new_chunks: generated.chunks,
             generated_area: self.world.generated_area(),
+            terrain_counts: self.world.terrain_counts(),
+            passable_area: self.world.passable_area(),
         };
         self.completed_ticks = metrics.tick;
         Some(metrics)
@@ -319,6 +326,9 @@ mod tests {
             *tile = crate::Tile {
                 food: 0,
                 capacity: 0,
+                elevation: 0,
+                moisture: 0,
+                terrain: crate::Terrain::Grassland,
             }
         });
         let mut agent = Agent::new(0, crate::agent::Position { x: 0, y: 0 }, &sim.world).unwrap();
@@ -494,6 +504,74 @@ mod lifecycle_tests {
             generation = tick.max_generation;
         }
         assert!(generation > 1);
+    }
+}
+
+#[cfg(test)]
+mod terrain_tests {
+    use super::*;
+    use crate::Terrain;
+
+    #[test]
+    fn terrain_founders_are_unique_and_population_shortage_is_explicit() {
+        let config = Config::default()
+            .with_options("terrain=1 population=100 ticks=4")
+            .unwrap();
+        let sim = Simulation::try_new(config).unwrap();
+        let positions: std::collections::BTreeSet<_> = sim
+            .agents()
+            .iter()
+            .map(|agent| {
+                let p = agent.position();
+                assert!(sim.world().passable_at(p));
+                (p.x, p.y)
+            })
+            .collect();
+        assert_eq!(positions.len(), 100);
+        let error = Simulation::try_new(
+            Config::default()
+                .with_options("terrain=1 sea_level=9000 population=1 ticks=0")
+                .unwrap(),
+        )
+        .unwrap_err();
+        assert!(error.contains("passable tiles"));
+    }
+
+    #[test]
+    fn terrain_runs_replay_and_keep_food_accounting_closed() {
+        let config = Config::default()
+            .with_options("terrain=1 expandable=1 chunk_budget=6 population=40 ticks=35")
+            .unwrap();
+        let (mut a, mut b) = (
+            Simulation::try_new(config).unwrap(),
+            Simulation::try_new(config).unwrap(),
+        );
+        for _ in 0..config.ticks {
+            let before = a.world().total_food()
+                + a.agents()
+                    .iter()
+                    .map(|agent| u64::from(agent.food))
+                    .sum::<u64>();
+            let m = a.tick().unwrap();
+            assert_eq!(Some(&m), b.tick().as_ref());
+            assert_eq!(a, b);
+            assert_eq!(
+                m.terrain_counts.iter().sum::<u64>(),
+                m.generated_area as u64
+            );
+            assert_eq!(
+                m.passable_area,
+                m.terrain_counts[Terrain::Grassland as usize..].iter().sum()
+            );
+            assert_eq!(
+                m.environmental_food
+                    + m.agent_food
+                    + m.food_consumed
+                    + m.reproduction_cost
+                    + m.death_food_discarded,
+                before + m.food_regenerated + m.new_generated_food
+            );
+        }
     }
 }
 

@@ -56,12 +56,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut output = BufWriter::new(output);
     let mut simulation = Simulation::try_new(config)?;
     const WORLD_COLUMNS: &str = "initial_generated_food,initial_generated_capacity,new_generated_food,new_generated_capacity,generated_chunks,new_chunks,generated_area,cross_boundary_movements";
+    const TERRAIN_COLUMNS: &str = "generated_land_area,generated_water_area,passable_area,passable_land_density,deep_water,shallow_water,grassland,forest,desert,hills,mountains";
     let demographic_csv = config.demographics || config.expandable;
-    let world_header = if config.expandable {
-        format!(",{WORLD_COLUMNS}")
-    } else {
-        String::new()
-    };
+    let extended_csv = demographic_csv || config.terrain;
+    let world_header = format!(
+        "{}{}",
+        if config.expandable || config.terrain {
+            format!(",{WORLD_COLUMNS}")
+        } else {
+            String::new()
+        },
+        if config.terrain {
+            format!(",{TERRAIN_COLUMNS}")
+        } else {
+            String::new()
+        }
+    );
     if demographic_csv {
         writeln!(
             output,
@@ -72,9 +82,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     } else if extended {
         writeln!(
             output,
-            "schema_version,{},{}",
+            "schema_version,{},{}{}",
             Metrics::CSV_HEADER,
-            ResearchMetrics::CSV_COLUMNS
+            ResearchMetrics::CSV_COLUMNS,
+            world_header
         )?;
     } else {
         writeln!(output, "{}", Metrics::CSV_HEADER)?;
@@ -82,14 +93,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut starting_population = config.population;
     let mut row = Vec::new();
     while let Some(metrics) = simulation.tick() {
-        if extended {
+        if extended_csv {
             row.clear();
             metrics.write_csv(&mut row)?;
             row.pop(); // Remove the newline before appending research columns.
             write!(
                 output,
                 "{},",
-                if config.expandable {
+                if config.terrain {
+                    5
+                } else if config.expandable {
                     4
                 } else if demographic_csv {
                     3
@@ -120,7 +133,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     PopulationTraits::collect(&simulation).csv()
                 )?;
             }
-            if config.expandable {
+            if config.expandable || config.terrain {
                 write!(
                     output,
                     ",{},{},{},{},{},{},{},{}",
@@ -133,6 +146,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     metrics.generated_area,
                     metrics.cross_boundary_movements
                 )?;
+            }
+            if config.terrain {
+                let water_area = metrics.terrain_counts[0] + metrics.terrain_counts[1];
+                let land_area = metrics.generated_area as u64 - water_area;
+                write!(output, ",{land_area},{water_area}")?;
+                write!(output, ",{}", metrics.passable_area)?;
+                if metrics.passable_area > 0 {
+                    write!(
+                        output,
+                        ",{:.9}",
+                        metrics.living_population as f64 / metrics.passable_area as f64
+                    )?;
+                } else {
+                    write!(output, ",")?;
+                }
+                for count in metrics.terrain_counts {
+                    write!(output, ",{count}")?;
+                }
             }
             writeln!(output)?;
         } else {

@@ -28,6 +28,12 @@ pub struct Config {
     pub vision_max: usize,
     pub metabolism_min: u32,
     pub metabolism_max: u32,
+    pub terrain: bool,
+    pub sea_level: u16,
+    pub continental_scale: u32,
+    pub terrain_roughness: u16,
+    pub moisture_scale: u32,
+    pub fertility_multiplier: u16,
 }
 
 impl Default for Config {
@@ -59,6 +65,12 @@ impl Default for Config {
             vision_max: 6,
             metabolism_min: 1,
             metabolism_max: 3,
+            terrain: false,
+            sea_level: 4500,
+            continental_scale: 512,
+            terrain_roughness: 700,
+            moisture_scale: 256,
+            fertility_multiplier: 1000,
         }
     }
 }
@@ -106,6 +118,17 @@ impl Config {
         }
         if self.expandable && self.landscape != Landscape::Random {
             return Err("expandable worlds currently require landscape=random".into());
+        }
+        if self.terrain && self.landscape != Landscape::Random {
+            return Err("terrain=1 currently requires landscape=random; legacy landscapes rearrange resources rather than geography".into());
+        }
+        if !(1000..=9000).contains(&self.sea_level)
+            || !(128..=8192).contains(&self.continental_scale)
+            || self.terrain_roughness > 2000
+            || !(128..=8192).contains(&self.moisture_scale)
+            || !(100..=2000).contains(&self.fertility_multiplier)
+        {
+            return Err("terrain settings out of range: sea_level 1000..9000, scales 128..8192, roughness 0..2000, fertility_multiplier 100..2000".into());
         }
         Ok(self)
     }
@@ -167,10 +190,24 @@ impl Config {
                 "vision_max" => self.vision_max = number(key, value)?,
                 "metabolism_min" => self.metabolism_min = number(key, value)?,
                 "metabolism_max" => self.metabolism_max = number(key, value)?,
+                "terrain" => self.terrain = boolean(key, value)?,
+                "sea_level" => self.sea_level = number(key, value)?,
+                "continental_scale" => self.continental_scale = number(key, value)?,
+                "terrain_roughness" => self.terrain_roughness = number(key, value)?,
+                "moisture_scale" => self.moisture_scale = number(key, value)?,
+                "fertility_multiplier" => self.fertility_multiplier = number(key, value)?,
                 _ => return Err(format!("unknown option {key}")),
             }
         }
         self.validate()
+    }
+}
+
+fn boolean(key: &str, value: &str) -> Result<bool, String> {
+    match value {
+        "0" => Ok(false),
+        "1" => Ok(true),
+        _ => Err(format!("{key} must be 0 or 1")),
     }
 }
 
@@ -190,6 +227,9 @@ mod tests {
             "unknown=1",
             "expandable=1 landscape=clustered",
             "expandable=1 chunk_budget=0",
+            "terrain=1 landscape=central",
+            "terrain=1 sea_level=9999",
+            "terrain=1 continental_scale=1",
             "chunk_budget=257",
             "harvest",
         ] {

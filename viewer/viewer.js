@@ -2,7 +2,7 @@ const byId = (id) => document.getElementById(id);
 const map = byId('world');
 const ctx = map.getContext('2d');
 const camera = { x: 0, y: 0, zoom: 1, cx: 32, cy: 32, span: 64 };
-let state, selected, drag;
+let state, selected, selectedTile, drag;
 let history = [], playing = false, pending = false, timer;
 const series = [
   ['population', 'Population', '#ffda81'],
@@ -73,8 +73,15 @@ function drawMap() {
     const endY = Math.min(side, Math.ceil((height - top) / tile));
     for (let row = startY; row < endY; row++) {
       for (let col = startX; col < endX; col++) {
-        const food = chunk.tiles[row * side + col] / 20;
-        ctx.fillStyle = `rgb(${24 + 127 * food},${35 + 180 * food},${36 + 46 * food})`;
+        const i = row * side + col, mode = byId('overlay').value;
+        const terrainColors = ['#123452', '#4d91a8', '#82ad5d', '#276b48', '#d4b86d', '#85876f', '#e1e4e5'];
+        const food = chunk.food[i] / Math.max(1, chunk.capacity[i]);
+        if (mode === 'terrain') ctx.fillStyle = terrainColors[chunk.terrain[i]];
+        else if (mode === 'food') ctx.fillStyle = `rgb(${24 + 127 * food},${35 + 180 * food},${36 + 46 * food})`;
+        else {
+          const value = chunk[mode][i] / 10000;
+          ctx.fillStyle = `rgb(${Math.round(30 + value * 200)},${Math.round(40 + value * 190)},${Math.round(55 + value * 180)})`;
+        }
         const size = tile > 3 ? tile - 0.45 : tile;
         ctx.fillRect(left + col * tile, top + row * tile, size, size);
       }
@@ -114,6 +121,10 @@ function drawMap() {
     ctx.lineWidth = 1;
     ctx.stroke();
   }
+  if (selectedTile) {
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+    ctx.strokeRect(x + selectedTile.x * tile, y + selectedTile.y * tile, tile, tile);
+  }
 }
 
 function fields(node, pairs) {
@@ -130,7 +141,18 @@ function inspect() {
   const item = state.agents.find((agent) => agent.id === selected);
   const panel = byId('agent');
   if (!item) {
-    panel.textContent = selected === undefined ? 'Click an agent on the map.' : 'The selected agent is no longer alive.';
+    if (selectedTile) {
+      const side = state.side, cx = Math.floor(selectedTile.x / side), cy = Math.floor(selectedTile.y / side);
+      const chunk = state.chunks.find((entry) => entry.x === cx && entry.y === cy);
+      if (chunk) {
+        const lx = ((selectedTile.x % side) + side) % side, ly = ((selectedTile.y % side) + side) % side;
+        const i = ly * side + lx, names = ['Deep water', 'Shallow water', 'Grassland', 'Forest', 'Desert', 'Hills', 'Mountains'];
+        const list = document.createElement('dl');
+        fields(list, [['Global position', `(${selectedTile.x}, ${selectedTile.y})`], ['Terrain', names[chunk.terrain[i]]], ['Elevation', chunk.elevation[i] / 10000], ['Moisture', chunk.moisture[i] / 10000], ['Food', chunk.food[i]], ['Capacity', chunk.capacity[i]]]);
+        panel.replaceChildren(list);
+      }
+      else panel.textContent = 'Ungenerated location; this inspection did not create terrain.';
+    } else panel.textContent = selected === undefined ? 'Click a tile or agent on the map.' : 'The selected agent is no longer alive.';
   } else {
     const list = document.createElement('dl');
     fields(list, [['ID', item.id], ['Position', `(${item.x}, ${item.y})`], ['Inventory', item.food],
@@ -146,7 +168,8 @@ const percent = (value) => value == null ? "—" : (100 * value).toFixed(2) + "%
 function render() {
   fields(byId('metrics'), [['Tick', state.tick], ['Run', state.finished ? 'Finished' : 'Active'], ['Seed', state.seed], ['Landscape', state.landscape], ['Population', state.population], ['Survival', percent(state.survival)], ['Density', percent(state.density)], ['Gini', state.gini?.toFixed(4) ?? '—'], ['Median inventory', state.median ?? '—'], ['Movement frequency', percent(state.frequency)],
     ['Births / total', state.births + ' / ' + state.totalBirths], ['Starvation / old age', state.starvation + ' / ' + state.oldAge], ['Max generation', state.generation], ['Mean age', state.meanAge?.toFixed(1) ?? '-'], ['Mean vision', state.meanVision?.toFixed(2) ?? '-'], ['Mean metabolism', state.meanMetabolism?.toFixed(2) ?? '-'], ['Chunks / tiles', state.chunkCount + ' / ' + state.area], ['New chunks', state.newChunks], ['New food / capacity', state.generatedFood + ' / ' + state.generatedCapacity], ['Boundary crossings', state.crossings], ['Environmental food', state.environmental], ['Carried food', state.carried],
-    ['Deaths this tick', state.deaths], ['Total deaths', state.cumulative], ['Successful moves', state.moved]]);
+    ['Deaths this tick', state.deaths], ['Total deaths', state.cumulative], ['Successful moves', state.moved],
+    ['Land / water tiles', state.landArea + ' / ' + state.waterArea], ['Passable land', state.passableArea], ['Population / passable tile', percent(state.passableDensity)], ['Deep / shallow water', state.terrainCounts.slice(0,2).join(' / ')], ['Grass / forest / desert', state.terrainCounts.slice(2,5).join(' / ')], ['Hills / mountains', state.terrainCounts.slice(5).join(' / ')]]);
   inspect();
   for (const { key, color, scale, canvas, ctx: chart } of series) {
     const values = history.map((item) => item[key]);
@@ -193,6 +216,8 @@ async function request(path, method = 'POST') {
     if (path.startsWith('/restart')) {
       history = [];
       selected = undefined;
+      selectedTile = undefined;
+      byId('overlay').value = next.terrainEnabled ? 'terrain' : 'food';
     }
     const refit = !state || path.startsWith('/restart');
     state = next;
@@ -223,6 +248,7 @@ byId('restart').onsubmit = (event) => {
 };
 byId('fit').onclick = fitMap;
 byId('chunk-lines').onchange = drawMap;
+byId('overlay').onchange = drawMap;
 new ResizeObserver(drawMap).observe(map);
 map.addEventListener('wheel', (event) => {
   event.preventDefault();
@@ -252,7 +278,9 @@ map.onpointerup = (event) => {
   if (!click) return;
   const { x, y, tile } = layout();
   const tx = Math.floor((event.offsetX - x) / tile), ty = Math.floor((event.offsetY - y) / tile);
-  selected = state.agents.find((agent) => agent.x === tx && agent.y === ty)?.id;
+  const agent = state.agents.find((agent) => agent.x === tx && agent.y === ty);
+  selected = agent?.id;
+  selectedTile = agent ? undefined : { x: tx, y: ty };
   inspect();
 };
 request('/snapshot', 'GET');

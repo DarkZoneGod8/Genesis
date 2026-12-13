@@ -6,6 +6,7 @@ use genesis::simulation::{Config, Metrics, Simulation};
 
 fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) -> io::Result<()> {
     let world = sim.world();
+    let terrain_counts = world.terrain_counts();
     let agents = sim.agents();
     let carried: u64 = agents.iter().map(|agent| u64::from(agent.food)).sum();
     let (deaths, cumulative, moved) = metrics.map_or((0, 0, 0), |m| {
@@ -22,14 +23,53 @@ fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) ->
         if index != 0 {
             write!(out, ",")?;
         }
-        write!(out, "{{\"x\":{},\"y\":{},\"tiles\":[", coord.x, coord.y)?;
-        for (offset, tile) in rows.iter().flatten().enumerate() {
-            if offset != 0 {
+        write!(out, "{{\"x\":{},\"y\":{},", coord.x, coord.y)?;
+        for (index, (name, values)) in [
+            (
+                "food",
+                rows.iter()
+                    .flatten()
+                    .map(|t| t.food.to_string())
+                    .collect::<Vec<_>>(),
+            ),
+            (
+                "capacity",
+                rows.iter()
+                    .flatten()
+                    .map(|t| t.capacity.to_string())
+                    .collect(),
+            ),
+            (
+                "elevation",
+                rows.iter()
+                    .flatten()
+                    .map(|t| t.elevation.to_string())
+                    .collect(),
+            ),
+            (
+                "moisture",
+                rows.iter()
+                    .flatten()
+                    .map(|t| t.moisture.to_string())
+                    .collect(),
+            ),
+            (
+                "terrain",
+                rows.iter()
+                    .flatten()
+                    .map(|t| (t.terrain as u8).to_string())
+                    .collect(),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if index > 0 {
                 write!(out, ",")?;
             }
-            write!(out, "{}", tile.food)?;
+            write!(out, "\"{name}\":[{}]", values.join(","))?;
         }
-        write!(out, "]}}")?;
+        write!(out, "}}")?;
     }
     let (new_chunks, generated_food, generated_capacity, crossings) =
         metrics.map_or((0, 0, 0, 0), |m| {
@@ -58,6 +98,11 @@ fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) ->
         (initial > 0).then(|| m.successful_movements as f64 / initial as f64)
     });
     let traits = PopulationTraits::collect(sim);
+    let passable_density = (world.passable_area() > 0)
+        .then(|| agents.len() as f64 / world.passable_area() as f64)
+        .map_or_else(|| "null".into(), |value| value.to_string());
+    let water_area = terrain_counts[0] + terrain_counts[1];
+    let land_area = world.generated_area() as u64 - water_area;
     let (births, total_births, starvation, old_age, generation) =
         metrics.map_or((0, 0, 0, 0, 0), |m| {
             (
@@ -78,16 +123,31 @@ fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) ->
     )?;
     write!(
         out,
-        ",\"seed\":\"{}\",\"duration\":\"{}\",\"finished\":{},\"landscape\":\"{}\",\"gini\":{},\"survival\":{},\"density\":{},\"median\":{},\"frequency\":{},\"agents\":[",
+        ",\"seed\":\"{}\",\"duration\":\"{}\",\"finished\":{},\"landscape\":\"{}\",\"terrainEnabled\":{},\"seaLevel\":{},\"continentalScale\":{},\"terrainRoughness\":{},\"moistureScale\":{},\"fertilityMultiplier\":{},\"gini\":{},\"survival\":{},\"density\":{},\"median\":{},\"frequency\":{},\"passableDensity\":{},\"landArea\":{land_area},\"waterArea\":{water_area},\"passableArea\":{},\"terrainCounts\":[{},{},{},{},{},{},{}],\"agents\":[",
         settings.seed,
         settings.ticks,
         sim.completed_ticks() == settings.ticks,
         settings.landscape.name(),
+        settings.terrain,
+        settings.sea_level,
+        settings.continental_scale,
+        settings.terrain_roughness,
+        settings.moisture_scale,
+        settings.fertility_multiplier,
         decimal(research.gini),
         decimal(research.survival),
         research.density,
         decimal(research.median),
-        decimal(frequency)
+        decimal(frequency),
+        passable_density,
+        world.passable_area(),
+        terrain_counts[0],
+        terrain_counts[1],
+        terrain_counts[2],
+        terrain_counts[3],
+        terrain_counts[4],
+        terrain_counts[5],
+        terrain_counts[6]
     )?;
     let mut movements = sim.last_moves().iter().peekable();
     for (index, agent) in agents.iter().enumerate() {

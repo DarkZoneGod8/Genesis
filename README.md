@@ -95,3 +95,21 @@ The budget includes the initial chunk. Its default is 16 and the accepted range 
 In the browser viewer, choose **Expandable**, enter a chunk budget, select **Random**, and restart. **Fit map** frames the currently generated chunks. Pan and zoom can inspect the entire map, including negative coordinates. A hatched background marks ungenerated space. Chunk outlines can be toggled. Camera controls and inspection do not generate territory.
 
 See the [M2.2 report](research/M2.2.md) for the exact generation trigger, resource accounting, exploratory dataset, and reproduction commands.
+
+## M2.3 procedural geography
+
+Terrain is optional and remains disabled by default. Existing fixed and expandable runs keep their established generators and legacy CSV schemas. To run with geography, use `terrain=1`; terrain generation currently requires `landscape=random`, because the older dispersed, clustered, and central modes rearrange food capacities rather than generating geographic layers.
+
+```powershell
+cargo run --release -- --research "seed=42 ticks=500 terrain=1 expandable=1 chunk_budget=9 population=100 sea_level=4500 continental_scale=512 terrain_roughness=700 moisture_scale=256 fertility_multiplier=1000" terrain.csv
+```
+
+The terrain generator uses deterministic, integer fixed-point, smooth value noise with independently seeded elevation and moisture layers and detail at one quarter of the continental scale. It samples global signed tile coordinates, not per-chunk random state, so boundaries, negative coordinates, and discovery order remain consistent. `sea_level` and all environmental values use a 0-10,000 scale. `continental_scale` and `moisture_scale` are spatial wavelengths in tiles (128-8,192); `terrain_roughness` is 0-2,000 and increases fine-scale elevation contribution; `fertility_multiplier` is 100-2,000 per thousand. Terrain is classified by documented fixed thresholds into deep water, shallow water, grassland, forest, desert, hills, or mountains. Water has zero food capacity and blocks movement and births. Food capacity on land is derived from deterministic local capacity noise, moisture, terrain type, and fertility. These are initial model assumptions, not calibrated ecological claims.
+
+The initial 64 x 64 region is generated before founder placement. Founders are sampled without replacement from passable terrain. If there are too few passable tiles, configuration fails with the available land count; the engine does not reduce or relocate the requested population. In expandable mode, the existing pre-perception chunk preparation and budget policy are retained. Generated geography is immutable while food stocks change. The greedy forager has no memory or obstacle-aware pathfinder: water can block its preferred step, causing it to stay or try its existing secondary axis step, so it may fail to reach visible food beyond an obstacle.
+
+Terrain research exports use CSV schema 5, adding generated food/capacity flows, area, passable-land density, aggregate land and water, and per-type area counts. Schemas 1-4 and their fixed-world output remain compatible. The viewer adds terrain, food, elevation, and moisture overlays, a terrain legend, tile inspection, geography settings, land/water summaries, and passable-land density. It renders only visible portions of generated chunks. Inspection and camera movement read existing snapshots and never generate world state.
+
+See [M2.3 geography report](research/M2.3.md) and the reproducible [exploratory run script](research/m23-run.mjs). The CSV in that report's folder includes all nine planned cases, including a high-sea-level seed whose origin had no passable founder tile.
+
+M2.3 validation passed formatting, strict Clippy, all 44 Rust tests, Node syntax/isolation checks, and a live HTTP viewer smoke test that exposed four generated chunks and advanced exactly one tick. The seed-42 10,000-tick legacy CSV SHA-256 still matches M1.2. Across three 100-run release initialization batches, terrain generation averaged 0.97 ms per 64 x 64 world (0.82-1.21 ms observed). The exploratory runs show strong seed/geography interactions and a case with no starting land; no matched-resource conclusion is claimed. High chunk-budget viewer payload and memory profiling remain open.

@@ -38,6 +38,24 @@ pub(crate) struct Generated {
 }
 
 impl World {
+    pub(crate) fn generate_terrain_origin(
+        &mut self,
+        seed: u64,
+        config: crate::simulation::Config,
+    ) -> Generated {
+        let rows = crate::terrain::chunk(seed, ChunkCoord::ORIGIN, config);
+        let generated = rows
+            .iter()
+            .flatten()
+            .map(|tile| u64::from(tile.capacity))
+            .sum();
+        self.rows = rows;
+        Generated {
+            chunks: 0,
+            food: generated,
+            capacity: generated,
+        }
+    }
     pub fn tile_at(&self, position: Position) -> Option<&Tile> {
         let (chunk, x, y) = locate(position);
         if chunk == ChunkCoord::ORIGIN {
@@ -86,12 +104,65 @@ impl World {
         }
     }
 
+    fn generate_configured(
+        &mut self,
+        seed: u64,
+        coord: ChunkCoord,
+        config: crate::simulation::Config,
+    ) -> Generated {
+        if !config.terrain {
+            return self.generate(seed, coord);
+        }
+        if coord == ChunkCoord::ORIGIN || self.extra.contains_key(&coord) {
+            return Generated::default();
+        }
+        let rows = crate::terrain::chunk(seed, coord, config);
+        let food = rows.iter().flatten().map(|tile| u64::from(tile.food)).sum();
+        let capacity = rows
+            .iter()
+            .flatten()
+            .map(|tile| u64::from(tile.capacity))
+            .sum();
+        self.extra.insert(coord, rows);
+        Generated {
+            chunks: 1,
+            food,
+            capacity,
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn prepare(
         &mut self,
         seed: u64,
         budget: usize,
         agents: &[Agent],
         reproduction: bool,
+    ) -> Generated {
+        self.prepare_inner(seed, budget, agents, reproduction, None)
+    }
+
+    pub(crate) fn prepare_configured(
+        &mut self,
+        config: crate::simulation::Config,
+        agents: &[Agent],
+    ) -> Generated {
+        self.prepare_inner(
+            config.seed,
+            config.chunk_budget,
+            agents,
+            config.reproduction,
+            Some(config),
+        )
+    }
+
+    fn prepare_inner(
+        &mut self,
+        seed: u64,
+        budget: usize,
+        agents: &[Agent],
+        reproduction: bool,
+        config: Option<crate::simulation::Config>,
     ) -> Generated {
         let remaining = budget.saturating_sub(self.chunk_count());
         if remaining == 0 {
@@ -136,7 +207,11 @@ impl World {
         requests.sort_unstable();
         let mut total = Generated::default();
         for (_, coord) in requests.into_iter().take(remaining) {
-            let new = self.generate(seed, coord);
+            let new = if let Some(config) = config {
+                self.generate_configured(seed, coord, config)
+            } else {
+                self.generate(seed, coord)
+            };
             total.chunks += new.chunks;
             total.food += new.food;
             total.capacity += new.capacity;
@@ -220,6 +295,9 @@ mod tests {
         world.extra.get_mut(&ChunkCoord { x: -1, y: 0 }).unwrap()[1][63] = Tile {
             food: 20,
             capacity: 20,
+            elevation: 0,
+            moisture: 0,
+            terrain: crate::Terrain::Grassland,
         };
         let mut agents = [Agent::new(0, p(0, 1), &world).unwrap()];
         assert!(
@@ -291,5 +369,121 @@ mod tests {
         assert_eq!(state.apply(&mut agents, &world, config).count, 1);
         assert_eq!(agents[3].position(), p(64, 0));
         assert_eq!(agents[3].lifecycle.unwrap().parent, Some(0));
+    }
+
+    #[test]
+    fn configured_terrain_generation_is_discovery_order_independent() {
+        let config = Config::default()
+            .with_options("terrain=1 expandable=1 chunk_budget=5")
+            .unwrap();
+        let mut a = World::landscape(config.seed, config.landscape);
+        let mut b = World::landscape(config.seed, config.landscape);
+        a.generate_terrain_origin(config.seed, config);
+        b.generate_terrain_origin(config.seed, config);
+        let coords = [
+            ChunkCoord { x: -1, y: 0 },
+            ChunkCoord { x: 0, y: -1 },
+            ChunkCoord { x: 1, y: 1 },
+        ];
+        for coord in coords {
+            a.generate_configured(config.seed, coord, config);
+        }
+        for coord in coords.into_iter().rev() {
+            b.generate_configured(config.seed, coord, config);
+        }
+        assert_eq!(a, b);
+        let changed = ChunkCoord { x: -1, y: 0 };
+        a.extra.get_mut(&changed).unwrap()[0][63].food = 0;
+        a.generate_configured(config.seed, changed, config);
+        assert_eq!(a.tile_at(p(-1, 0)).unwrap().food, 0);
+    }
+
+    #[test]
+    fn movement_respects_water_on_both_sides_of_a_chunk_seam() {
+        let config = Config::default()
+            .with_options("terrain=1 expandable=1")
+            .unwrap();
+        let mut world = World::landscape(config.seed, config.landscape);
+        world.generate_terrain_origin(config.seed, config);
+        world.generate_configured(config.seed, ChunkCoord { x: 1, y: 0 }, config);
+        let water_position = p(64, 1);
+        let (coord, x, y) = locate(water_position);
+        world.extra.get_mut(&coord).unwrap()[y][x] = Tile {
+            food: 0,
+            capacity: 0,
+            elevation: 0,
+            moisture: 0,
+            terrain: crate::Terrain::DeepWater,
+        };
+        let mut agent = Agent::new(0, p(63, 1), &world).unwrap();
+        // Make the tile beyond the water attractive; the immediate step remains blocked.
+        let beyond = locate(p(65, 1));
+        world.extra.get_mut(&beyond.0).unwrap()[beyond.2][beyond.1].food = 20;
+        let intent = agent.propose_move(&world);
+        assert_ne!(intent, water_position);
+        agent.position = intent;
+        assert!(world.passable_at(agent.position()));
+    }
+
+    #[test]
+    fn reproduction_cannot_place_a_new_agent_in_water() {
+        let config = Config::default()
+            .with_options("demographics=1 reproduction=1 terrain=1")
+            .unwrap();
+        let mut world = World::landscape(config.seed, config.landscape);
+        world.generate_terrain_origin(config.seed, config);
+        for tile in world.rows.iter_mut().flatten() {
+            tile.food = 0;
+            tile.capacity = 0;
+            tile.terrain = crate::Terrain::DeepWater;
+        }
+        world.rows[0][0].terrain = crate::Terrain::Grassland;
+        let mut parent = Agent::new(0, p(0, 0), &world).unwrap();
+        parent.food = 30;
+        parent.lifecycle = Some(Lifecycle {
+            age: 20,
+            lifespan: 200,
+            maturity: 20,
+            generation: 0,
+            parent: None,
+        });
+        let mut agents = vec![parent];
+        assert_eq!(
+            Reproduction::new(config)
+                .apply(&mut agents, &world, config)
+                .count,
+            0
+        );
+        assert_eq!(agents.len(), 1);
+    }
+
+    #[test]
+    fn passable_terrain_allows_a_single_cross_chunk_move() {
+        let config = Config::default()
+            .with_options("terrain=1 expandable=1 population=1")
+            .unwrap();
+        let mut world = World::landscape(config.seed, config.landscape);
+        world.generate_terrain_origin(config.seed, config);
+        world.generate_configured(config.seed, ChunkCoord { x: 1, y: 0 }, config);
+        world.rows[1][63] = Tile {
+            food: 0,
+            capacity: 0,
+            elevation: 5000,
+            moisture: 5000,
+            terrain: crate::Terrain::Grassland,
+        };
+        world.extra.get_mut(&ChunkCoord { x: 1, y: 0 }).unwrap()[1][0] = Tile {
+            food: 20,
+            capacity: 20,
+            elevation: 5000,
+            moisture: 5000,
+            terrain: crate::Terrain::Grassland,
+        };
+        let mut agents = [Agent::new(0, p(63, 1), &world).unwrap()];
+        let target = agents[0].propose_move(&world);
+        assert_eq!(target, p(64, 1));
+        assert_eq!(resolve_moves(&mut agents, &[target], &mut 42), 1);
+        assert_eq!(agents[0].position(), p(64, 1));
+        assert!(world.passable_at(agents[0].position()));
     }
 }

@@ -5,11 +5,45 @@ mod demography;
 pub mod landscape;
 pub mod research;
 pub mod simulation;
+mod terrain;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tile {
     pub food: u32,
     pub capacity: u32,
+    /// Elevation and moisture are stable integer samples in 0..=10,000.
+    pub elevation: u16,
+    pub moisture: u16,
+    pub terrain: Terrain,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum Terrain {
+    DeepWater,
+    ShallowWater,
+    Grassland,
+    Forest,
+    Desert,
+    Hills,
+    Mountains,
+}
+
+impl Terrain {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::DeepWater => "deep_water",
+            Self::ShallowWater => "shallow_water",
+            Self::Grassland => "grassland",
+            Self::Forest => "forest",
+            Self::Desert => "desert",
+            Self::Hills => "hills",
+            Self::Mountains => "mountains",
+        }
+    }
+    pub fn passable(self) -> bool {
+        !matches!(self, Self::DeepWater | Self::ShallowWater)
+    }
 }
 
 pub const SIDE: usize = 64;
@@ -33,6 +67,9 @@ impl World {
                         Tile {
                             food: capacity,
                             capacity,
+                            elevation: 0,
+                            moisture: 0,
+                            terrain: Terrain::Grassland,
                         }
                     })
                     .collect()
@@ -42,6 +79,24 @@ impl World {
             rows,
             extra: Default::default(),
         }
+    }
+
+    pub fn passable_at(&self, position: agent::Position) -> bool {
+        self.tile_at(position)
+            .is_some_and(|tile| tile.terrain.passable())
+    }
+
+    pub fn terrain_counts(&self) -> [u64; 7] {
+        let mut counts = [0; 7];
+        for tile in self.chunks().flat_map(|(_, rows)| rows.iter().flatten()) {
+            counts[tile.terrain as usize] += 1;
+        }
+        counts
+    }
+
+    pub fn passable_area(&self) -> u64 {
+        let counts = self.terrain_counts();
+        counts[Terrain::Grassland as usize..].iter().sum()
     }
 
     pub fn tile(&self, x: usize, y: usize) -> Option<&Tile> {

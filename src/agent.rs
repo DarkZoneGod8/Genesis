@@ -66,7 +66,7 @@ impl Agent {
                 x: x + if tx > x { 1 } else { -1 },
                 y,
             };
-            if world.tile_at(step).is_some() {
+            if world.passable_at(step) {
                 return step;
             }
         }
@@ -75,7 +75,7 @@ impl Agent {
                 x,
                 y: y + if ty > y { 1 } else { -1 },
             };
-            if world.tile_at(step).is_some() {
+            if world.passable_at(step) {
                 return step;
             }
         }
@@ -133,6 +133,47 @@ pub(crate) fn spawn_population(world: &World, seed: u64, population: usize) -> V
             Agent::new(index as u64, position, world).expect("placement index is inside the world")
         })
         .collect()
+}
+
+pub(crate) fn spawn_on_passable(
+    world: &World,
+    seed: u64,
+    population: usize,
+) -> Result<Vec<Agent>, String> {
+    let mut tiles: Vec<_> = (0..SIDE * SIDE)
+        .filter(|&index| {
+            world.passable_at(Position {
+                x: (index % SIDE) as i32,
+                y: (index / SIDE) as i32,
+            })
+        })
+        .collect();
+    if population > tiles.len() {
+        return Err(format!(
+            "terrain origin has {} passable tiles, insufficient for requested founder population {population}",
+            tiles.len()
+        ));
+    }
+    let mut state = seed ^ 0x4147_454e_5453_0001;
+    let mut agents = Vec::with_capacity(population);
+    for index in 0..population {
+        let remaining = tiles.len() - index;
+        let offset = (crate::splitmix64(&mut state) % remaining as u64) as usize;
+        tiles.swap(index, index + offset);
+        let tile = tiles[index];
+        agents.push(
+            Agent::new(
+                index as u64,
+                Position {
+                    x: (tile % SIDE) as i32,
+                    y: (tile / SIDE) as i32,
+                },
+                world,
+            )
+            .expect("selected passable tile exists"),
+        );
+    }
+    Ok(agents)
 }
 
 /// Resolve one synchronous movement phase and return the number of agents moved.
@@ -259,6 +300,9 @@ mod food_tests {
         world.rows[0][0] = Tile {
             food: tile_food,
             capacity: 20,
+            elevation: 0,
+            moisture: 0,
+            terrain: crate::Terrain::Grassland,
         };
         let mut agent = Agent::new(0, Position { x: 0, y: 0 }, &world).unwrap();
         agent.food = inventory;
