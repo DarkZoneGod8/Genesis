@@ -49,11 +49,17 @@
 <label>Roughness <input name="terrain_roughness" value="700" type="number" min="0" max="2000"></label>
 <label>Moisture scale <input name="moisture_scale" value="256" type="number" min="128" max="8192"></label>
 <label>Fertility multiplier <input name="fertility_multiplier" value="1000" type="number" min="100" max="2000"></label>
+<label>Policy <select name="policy"><option value="greedy">Greedy baseline</option><option value="navigate">Local navigation</option><option value="memory">Memory and exploration</option></select></label>
+<label>Memory capacity <input name="memory_capacity" value="512" type="number" min="0" max="16384"></label>
+<label>Planning depth <input name="planning_depth" value="32" type="number" min="0" max="256"></label>
+<label>Planning expansions <input name="planning_expansions" value="1024" type="number" min="0" max="65536"></label>
+<label>Research tracking <select name="cognitive_metrics"><option value="0">Off</option><option value="1">On</option></select></label>
 </div></details>
 <button id="reset" disabled>Restart with settings</button>
 </form>
 <button id="fit">Fit map</button><label><input id="chunk-lines" type="checkbox" checked> Chunk boundaries</label>
-<label>Overlay <select id="overlay"><option value="food">Food</option><option value="terrain">Terrain</option><option value="elevation">Elevation</option><option value="moisture">Moisture</option></select></label>
+<label>Overlay <select id="overlay"><option value="food">Food abundance</option><option value="stock">Relative stock</option><option value="terrain">Terrain</option><option value="elevation">Elevation</option><option value="moisture">Moisture</option></select></label>
+<label><input id="memory-overlay" type="checkbox"> Remembered tiles</label><label><input id="route-overlay" type="checkbox"> Planned route</label>
 </div>
 <canvas id="world" tabindex="0" aria-label="World map. Drag to pan, wheel to zoom, click an agent to inspect."></canvas>
 <div class="legend"><span>Drag to pan · Wheel to zoom · Click to inspect</span><span>Food <i></i> 0–20 · <b>●</b> Agent · Hatched: ungenerated</span></div>

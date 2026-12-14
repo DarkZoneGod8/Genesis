@@ -46,13 +46,7 @@ fn classify(elevation: u16, moisture: u16, sea_level: u16) -> Terrain {
 }
 
 fn sample(seed: u64, x: i64, y: i64, config: Config) -> Tile {
-    let continent = noise(seed, x, y, i64::from(config.continental_scale), 1);
-    let detail_scale = (i64::from(config.continental_scale) / 4).max(32);
-    let detail = noise(seed, x, y, detail_scale, 2);
-    let elevation = ((continent * (2000 + i64::from(config.terrain_roughness) / 2)
-        + detail * (800 + i64::from(config.terrain_roughness)))
-        / (2800 + i64::from(config.terrain_roughness) / 2))
-        .clamp(0, UNIT) as u16;
+    let elevation = elevation_raw(seed, x, y, config).clamp(0, UNIT) as u16;
     let moisture = noise(
         seed ^ 0x4d4f_4953_5455_5245,
         x,
@@ -83,6 +77,24 @@ fn sample(seed: u64, x: i64, y: i64, config: Config) -> Tile {
         moisture,
         terrain,
     }
+}
+
+fn elevation_raw(seed: u64, x: i64, y: i64, config: Config) -> i64 {
+    let continent = noise(seed, x, y, i64::from(config.continental_scale), 1);
+    let detail = noise(
+        seed,
+        x,
+        y,
+        (i64::from(config.continental_scale) / 4).max(32),
+        2,
+    );
+    let roughness = i64::from(config.terrain_roughness);
+    let denominator = if config.terrain_version == 1 {
+        2800 + roughness / 2
+    } else {
+        2800 + roughness / 2 + roughness
+    };
+    (continent * (2000 + roughness / 2) + detail * (800 + roughness)) / denominator
 }
 
 pub(crate) fn chunk(seed: u64, coord: ChunkCoord, config: Config) -> Vec<Vec<Tile>> {
@@ -162,5 +174,71 @@ mod tests {
         assert_eq!(classify(5000, 2000, 5000), Terrain::Desert);
         assert_eq!(classify(7500, 5000, 5000), Terrain::Hills);
         assert_eq!(classify(9000, 5000, 5000), Terrain::Mountains);
+    }
+
+    #[test]
+    fn version_two_normalizes_by_the_actual_noise_weight_sum() {
+        let config = Config {
+            terrain_version: 2,
+            terrain_roughness: 700,
+            ..Config::default()
+        };
+        let old = Config {
+            terrain_version: 1,
+            ..config
+        };
+        let values = (0..500)
+            .flat_map(|y| (0..500).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                (
+                    sample(88, x, y, old).elevation,
+                    sample(88, x, y, config).elevation,
+                )
+            });
+        assert!(
+            values.into_iter().any(|(a, b)| b < a),
+            "the corrected weighted average should reduce amplification for nonzero roughness"
+        );
+    }
+
+    #[test]
+    fn broad_geography_diagnostics_cover_multiple_seeds_and_signed_coordinates() {
+        for version in [1, 2] {
+            for seed in [13_u64, 42, 2026, 99173] {
+                let config = Config {
+                    terrain_version: version,
+                    ..Config::default()
+                };
+                let (mut elevation_sum, mut moisture_sum) = (0u128, 0u128);
+                let (mut emin, mut emax, mut mmin, mut mmax) =
+                    (i64::MAX, i64::MIN, 10_001_u16, 0_u16);
+                let (mut clipped, mut count) = (0_u64, 0_u64);
+                let mut terrain_counts = [0_u64; 7];
+                for y in -128..128 {
+                    for x in -128..128 {
+                        let raw = elevation_raw(seed, x, y, config);
+                        let tile = sample(seed, x, y, config);
+                        emin = emin.min(raw);
+                        emax = emax.max(raw);
+                        clipped += u64::from(!(0..=UNIT).contains(&raw));
+                        elevation_sum += u128::from(tile.elevation);
+                        moisture_sum += u128::from(tile.moisture);
+                        mmin = mmin.min(tile.moisture);
+                        mmax = mmax.max(tile.moisture);
+                        terrain_counts[tile.terrain as usize] += 1;
+                        count += 1;
+                    }
+                }
+                eprintln!(
+                    "terrain_audit version={version} seed={seed} n={count} elevation_mean={} raw_min={emin} raw_max={emax} clipped={} moisture_mean={} moisture_min={mmin} moisture_max={mmax} terrain={terrain_counts:?}",
+                    elevation_sum / count as u128,
+                    clipped,
+                    moisture_sum / count as u128
+                );
+                assert_eq!(count, 65_536);
+                assert!(emin <= emax);
+                assert!(mmin <= mmax);
+            }
+        }
     }
 }

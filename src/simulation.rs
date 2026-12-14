@@ -1,9 +1,9 @@
 use std::io::{self, Write};
 
 use crate::agent::{
-    Agent, Lifecycle, Position, food_phases, movement_intentions, resolve_moves, spawn_on_passable,
-    spawn_population,
+    Agent, Lifecycle, Position, food_phases, resolve_moves, spawn_on_passable, spawn_population,
 };
+use crate::cognition::{DecisionStats, Policy};
 use crate::{World, chunks::locate, demography::Reproduction};
 
 pub use crate::config::Config;
@@ -20,6 +20,8 @@ pub struct Simulation {
     reproduction: Reproduction,
     initial_food: u64,
     initial_capacity: u64,
+    unique_observed: std::collections::BTreeSet<Position>,
+    unique_visited: std::collections::BTreeSet<Position>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -60,6 +62,17 @@ pub struct Metrics {
     pub generated_area: usize,
     pub terrain_counts: [u64; 7],
     pub passable_area: u64,
+    pub memory_entries: usize,
+    pub memory_evictions: u64,
+    pub exploration_actions: u64,
+    pub planning_attempts: u64,
+    pub planning_successes: u64,
+    pub planning_failures: u64,
+    pub search_expansions: u64,
+    pub blocked_movements: u64,
+    pub unique_observed_locations: usize,
+    pub unique_visited_locations: usize,
+    pub unique_tracking_capped: bool,
 }
 
 impl Metrics {
@@ -119,11 +132,18 @@ impl Simulation {
                 parent: None,
             });
         }
+        let unique_visited = if config.cognition != Policy::Greedy || config.cognitive_metrics {
+            agents.iter().map(Agent::position).collect()
+        } else {
+            std::collections::BTreeSet::new()
+        };
         Ok(Self {
             config,
             last_moves: Vec::new(),
             initial_food: world.total_food(),
             initial_capacity: world.total_capacity(),
+            unique_observed: std::collections::BTreeSet::new(),
+            unique_visited,
             world,
             agents,
             completed_ticks: 0,
@@ -163,7 +183,55 @@ impl Simulation {
             Default::default()
         };
         let food_regenerated = self.world.regrow_at_rate(self.config.regeneration);
-        let intentions = movement_intentions(&self.agents, &self.world);
+        let policy = self.config.cognition;
+        let mut cognitive_tick = DecisionStats::default();
+        let track_cognition = policy != Policy::Greedy || self.config.cognitive_metrics;
+        if policy != Policy::Greedy {
+            let occupied: std::collections::BTreeSet<_> =
+                self.agents.iter().map(Agent::position).collect();
+            for agent in &mut self.agents {
+                let stats = crate::cognition::decide_with_occupancy(
+                    agent,
+                    &self.world,
+                    policy,
+                    self.completed_ticks + 1,
+                    crate::cognition::PlanningLimits {
+                        memory_capacity: self.config.memory_capacity,
+                        depth: self.config.planning_depth,
+                        expansions: self.config.planning_expansions,
+                    },
+                    &occupied,
+                );
+                cognitive_tick.evictions += stats.evictions;
+                cognitive_tick.observed += stats.observed;
+                cognitive_tick.planning_attempts += stats.planning_attempts;
+                cognitive_tick.planning_successes += stats.planning_successes;
+                cognitive_tick.planning_failures += stats.planning_failures;
+                cognitive_tick.expansions += stats.expansions;
+                cognitive_tick.exploration_actions += stats.exploration_actions;
+            }
+        }
+        if track_cognition && self.unique_observed.len() < 100_000 {
+            'agents: for agent in &self.agents {
+                for observation in agent.sense(&self.world) {
+                    if self.unique_observed.len() >= 100_000 {
+                        break 'agents;
+                    }
+                    self.unique_observed.insert(observation.position);
+                }
+            }
+        }
+        let intentions: Vec<_> = self
+            .agents
+            .iter()
+            .map(|agent| {
+                if policy == Policy::Greedy {
+                    agent.propose_move(&self.world)
+                } else {
+                    crate::cognition::next_step(agent, &self.world)
+                }
+            })
+            .collect();
         self.last_moves.clear();
         self.last_moves.extend(
             self.agents
@@ -178,6 +246,21 @@ impl Simulation {
         );
         let successful_movements =
             resolve_moves(&mut self.agents, &intentions, &mut self.movement_rng);
+        let mut blocked_this_tick = 0u64;
+        for (agent, &intended) in self.agents.iter_mut().zip(&intentions) {
+            if agent.position() != intended {
+                blocked_this_tick += 1;
+                if !agent.cognition.route.is_empty() {
+                    agent.cognition.route.clear();
+                    agent.cognition.rationale = "route invalidated by blocked movement";
+                }
+            } else if agent.cognition.route.first() == Some(&agent.position()) {
+                agent.cognition.route.remove(0);
+            }
+            if track_cognition && self.unique_visited.len() < 100_000 {
+                self.unique_visited.insert(agent.position());
+            }
+        }
         for (movement, agent) in self.last_moves.iter_mut().zip(&self.agents) {
             movement.resolved = agent.position();
         }
@@ -240,6 +323,22 @@ impl Simulation {
             generated_area: self.world.generated_area(),
             terrain_counts: self.world.terrain_counts(),
             passable_area: self.world.passable_area(),
+            memory_entries: self
+                .agents
+                .iter()
+                .map(|agent| agent.cognition.memory.len())
+                .sum(),
+            memory_evictions: cognitive_tick.evictions,
+            exploration_actions: cognitive_tick.exploration_actions,
+            planning_attempts: cognitive_tick.planning_attempts,
+            planning_successes: cognitive_tick.planning_successes,
+            planning_failures: cognitive_tick.planning_failures,
+            search_expansions: cognitive_tick.expansions,
+            blocked_movements: blocked_this_tick,
+            unique_observed_locations: self.unique_observed.len(),
+            unique_visited_locations: self.unique_visited.len(),
+            unique_tracking_capped: self.unique_observed.len() >= 100_000
+                || self.unique_visited.len() >= 100_000,
         };
         self.completed_ticks = metrics.tick;
         Some(metrics)
@@ -268,6 +367,7 @@ mod tests {
             for agent in &first.agents {
                 let position = agent.position();
                 assert!(first.world.tile_at(position).is_some());
+                assert!(first.world.passable_at(position));
                 assert!(occupied.insert((position.x, position.y)));
             }
         }
@@ -572,6 +672,89 @@ mod terrain_tests {
                 before + m.food_regenerated + m.new_generated_food
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod cognition_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn memory_policy_replays_with_bounded_planning_and_preserves_tick_accounting() {
+        let config = Config::default().with_options("ticks=40 population=12 policy=memory memory_capacity=32 planning_depth=12 planning_expansions=48 harvest=1 regeneration=1").unwrap();
+        let (mut a, mut b) = (Simulation::new(config), Simulation::new(config));
+        for _ in 0..config.ticks {
+            let opening = a.world.total_food()
+                + a.agents
+                    .iter()
+                    .map(|agent| u64::from(agent.food))
+                    .sum::<u64>();
+            let metrics = a.tick().unwrap();
+            assert_eq!(Some(&metrics), b.tick().as_ref());
+            assert_eq!(a, b);
+            assert!(metrics.search_expansions <= (config.population * 48) as u64);
+            assert!(metrics.memory_entries <= config.population * config.memory_capacity);
+            assert!(
+                metrics.unique_observed_locations <= 100_000
+                    && metrics.unique_visited_locations <= 100_000
+            );
+            assert_eq!(
+                metrics.environmental_food
+                    + metrics.agent_food
+                    + metrics.food_consumed
+                    + metrics.reproduction_cost
+                    + metrics.death_food_discarded,
+                opening + metrics.food_regenerated
+            );
+            let mut occupied = BTreeSet::new();
+            for agent in &a.agents {
+                let position = agent.position();
+                assert!(a.world.passable_at(position));
+                assert!(occupied.insert((position.x, position.y)));
+            }
+        }
+    }
+
+    #[test]
+    fn terrain_movement_and_reproduction_remain_passable_across_generated_chunks() {
+        let config=Config::default().with_options("ticks=20 terrain=1 expandable=1 chunk_budget=5 population=30 demographics=1 reproduction=1 maturity=1 birth_interval=1 birth_cost=1 offspring_food=2 lifespan=200").unwrap();
+        let mut sim = Simulation::new(config);
+        for _ in 0..config.ticks {
+            let report = sim.tick().unwrap();
+            assert!(report.generated_chunks <= config.chunk_budget);
+            let mut occupied = BTreeSet::new();
+            for agent in sim.agents() {
+                let p = agent.position();
+                assert!(sim.world().passable_at(p));
+                assert!(occupied.insert((p.x, p.y)));
+            }
+        }
+    }
+
+    #[test]
+    fn contested_route_is_resolved_by_existing_rule_and_loser_replans_after_block() {
+        let config=Config::default().with_options("ticks=1 population=2 policy=navigate vision=3 initial_food=10 metabolism=0 harvest=0").unwrap();
+        let mut sim = Simulation::new(config);
+        for tile in sim.world.rows.iter_mut().flatten() {
+            tile.food = 0;
+            tile.capacity = 0;
+        }
+        sim.world.rows[1][1].food = 20;
+        sim.agents[0].position = Position { x: 0, y: 1 };
+        sim.agents[1].position = Position { x: 2, y: 1 };
+        let metrics = sim.tick().unwrap();
+        assert_eq!(metrics.blocked_movements, 1);
+        let loser = sim
+            .agents
+            .iter()
+            .find(|agent| agent.position() != Position { x: 1, y: 1 })
+            .unwrap();
+        assert!(loser.cognition.route.is_empty());
+        assert_eq!(
+            loser.cognition.rationale,
+            "route invalidated by blocked movement"
+        );
     }
 }
 

@@ -131,6 +131,7 @@ impl Reproduction {
                     parent: Some(parent.id),
                     ..life
                 }),
+                cognition: crate::cognition::CognitiveState::default(),
             };
             self.max_generation = self.max_generation.max(life.generation + 1);
             self.next_id = next_id;
@@ -177,6 +178,17 @@ mod tests {
             assert_eq!(agents[0].food, food);
         }
         let mut agents = vec![founder(&world, 0, 0, 0, 20, 30)];
+        let observed = *world.tile(0, 0).unwrap();
+        agents[0].cognition.memory.insert(
+            Position { x: 7, y: -4 },
+            crate::cognition::RememberedLocation {
+                terrain: observed.terrain,
+                passable: observed.terrain.passable(),
+                food: observed.food,
+                capacity: observed.capacity,
+                observed_tick: 3,
+            },
+        );
         let births = Reproduction::new(config).apply(&mut agents, &world, config);
         assert_eq!(
             births,
@@ -188,6 +200,10 @@ mod tests {
         );
         assert_eq!(agents[0].food, 0);
         let child = &agents[1];
+        assert!(
+            child.cognition.memory.is_empty(),
+            "newborns receive no acquired spatial knowledge"
+        );
         assert_eq!(child.food, 10);
         assert_eq!(
             (child.vision, child.metabolism),

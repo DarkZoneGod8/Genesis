@@ -75,9 +75,10 @@ function drawMap() {
       for (let col = startX; col < endX; col++) {
         const i = row * side + col, mode = byId('overlay').value;
         const terrainColors = ['#123452', '#4d91a8', '#82ad5d', '#276b48', '#d4b86d', '#85876f', '#e1e4e5'];
-        const food = chunk.food[i] / Math.max(1, chunk.capacity[i]);
+        const food = chunk.food[i] / 20;
         if (mode === 'terrain') ctx.fillStyle = terrainColors[chunk.terrain[i]];
         else if (mode === 'food') ctx.fillStyle = `rgb(${24 + 127 * food},${35 + 180 * food},${36 + 46 * food})`;
+        else if (mode === 'stock') { const stock = chunk.food[i] / Math.max(1, chunk.capacity[i]); ctx.fillStyle = `rgb(${24 + 127 * stock},${35 + 180 * stock},${36 + 46 * stock})`; }
         else {
           const value = chunk[mode][i] / 10000;
           ctx.fillStyle = `rgb(${Math.round(30 + value * 200)},${Math.round(40 + value * 190)},${Math.round(55 + value * 180)})`;
@@ -93,6 +94,18 @@ function drawMap() {
   }
   const agent = state.agents.find((item) => item.id === selected);
   if (agent) {
+    if (byId('memory-overlay').checked) for (const cell of agent.memory ?? []) {
+      ctx.fillStyle = '#82d8ff55'; ctx.fillRect(x + cell.x * tile, y + cell.y * tile, tile, tile);
+    }
+    if (byId('route-overlay').checked && agent.route?.length) {
+      ctx.strokeStyle = '#fff184'; ctx.lineWidth = Math.max(1.5, tile * 0.12); ctx.beginPath();
+      ctx.moveTo(x + (agent.x + 0.5) * tile, y + (agent.y + 0.5) * tile);
+      for (const point of agent.route) ctx.lineTo(x + (point.x + 0.5) * tile, y + (point.y + 0.5) * tile);
+      ctx.stroke();
+    }
+    if (byId('route-overlay').checked && agent.target) {
+      ctx.strokeStyle = '#fff184'; ctx.strokeRect(x + agent.target.x * tile, y + agent.target.y * tile, tile, tile);
+    }
     ctx.fillStyle = '#86eafa55';
     ctx.strokeStyle = '#87ecff';
     for (let dy = -agent.vision; dy <= agent.vision; dy++) {
@@ -157,6 +170,9 @@ function inspect() {
     const list = document.createElement('dl');
     fields(list, [['ID', item.id], ['Position', `(${item.x}, ${item.y})`], ['Inventory', item.food],
       ['Metabolism', item.metabolism], ['Vision radius', item.vision],
+      ['Policy', state.policy], ['Remembered locations', item.memory?.length ?? 0],
+      ['Current target', item.target ? `(${item.target.x}, ${item.target.y})` : '-'],
+      ['Decision', item.rationale ?? '-'], ['Planned steps', item.route?.length ?? 0],
       ['Latest intention', item.outcome ? `(${item.intentX}, ${item.intentY})` : 'No tick yet'],
       ['Outcome', item.outcome ?? '—'], ['Harvest limit', state.harvest], ...(item.age == null ? [] : [['Age', item.age], ['Lifespan', item.lifespan], ['Maturity', item.maturity], ['Generation', item.generation], ['Parent ID', item.parent ?? 'Founder']])]);
     panel.replaceChildren(list);
@@ -169,6 +185,9 @@ function render() {
   fields(byId('metrics'), [['Tick', state.tick], ['Run', state.finished ? 'Finished' : 'Active'], ['Seed', state.seed], ['Landscape', state.landscape], ['Population', state.population], ['Survival', percent(state.survival)], ['Density', percent(state.density)], ['Gini', state.gini?.toFixed(4) ?? '—'], ['Median inventory', state.median ?? '—'], ['Movement frequency', percent(state.frequency)],
     ['Births / total', state.births + ' / ' + state.totalBirths], ['Starvation / old age', state.starvation + ' / ' + state.oldAge], ['Max generation', state.generation], ['Mean age', state.meanAge?.toFixed(1) ?? '-'], ['Mean vision', state.meanVision?.toFixed(2) ?? '-'], ['Mean metabolism', state.meanMetabolism?.toFixed(2) ?? '-'], ['Chunks / tiles', state.chunkCount + ' / ' + state.area], ['New chunks', state.newChunks], ['New food / capacity', state.generatedFood + ' / ' + state.generatedCapacity], ['Boundary crossings', state.crossings], ['Environmental food', state.environmental], ['Carried food', state.carried],
     ['Deaths this tick', state.deaths], ['Total deaths', state.cumulative], ['Successful moves', state.moved],
+    ['Memory entries / evictions', state.memoryEntries + ' / ' + state.memoryEvictions], ['Exploration actions', state.explorationActions],
+    ['Planning attempts / successes', state.planningAttempts + ' / ' + state.planningSuccesses], ['Planning failures / expansions', state.planningFailures + ' / ' + state.searchExpansions],
+    ['Blocked movements', state.blockedMovements], ['Unique observed / visited', state.uniqueObserved + ' / ' + state.uniqueVisited], ['Unique tracking capped', state.uniqueTrackingCapped],
     ['Land / water tiles', state.landArea + ' / ' + state.waterArea], ['Passable land', state.passableArea], ['Population / passable tile', percent(state.passableDensity)], ['Deep / shallow water', state.terrainCounts.slice(0,2).join(' / ')], ['Grass / forest / desert', state.terrainCounts.slice(2,5).join(' / ')], ['Hills / mountains', state.terrainCounts.slice(5).join(' / ')]]);
   inspect();
   for (const { key, color, scale, canvas, ctx: chart } of series) {
@@ -221,6 +240,7 @@ async function request(path, method = 'POST') {
     }
     const refit = !state || path.startsWith('/restart');
     state = next;
+    if (path.startsWith('/select')) { const id = new URLSearchParams(path.split('?')[1]).get('id'); selected = id === 'none' ? undefined : Number(id); }
     if (refit) fitMap();
     if (state.finished) playing = false;
     history.push({ population: state.population, environmental: state.environmental, carried: state.carried });
@@ -249,6 +269,8 @@ byId('restart').onsubmit = (event) => {
 byId('fit').onclick = fitMap;
 byId('chunk-lines').onchange = drawMap;
 byId('overlay').onchange = drawMap;
+byId('memory-overlay').onchange = drawMap;
+byId('route-overlay').onchange = drawMap;
 new ResizeObserver(drawMap).observe(map);
 map.addEventListener('wheel', (event) => {
   event.preventDefault();
@@ -281,6 +303,6 @@ map.onpointerup = (event) => {
   const agent = state.agents.find((agent) => agent.x === tx && agent.y === ty);
   selected = agent?.id;
   selectedTile = agent ? undefined : { x: tx, y: ty };
-  inspect();
+  request('/select?id=' + (agent ? agent.id : 'none'));
 };
 request('/snapshot', 'GET');

@@ -34,6 +34,12 @@ pub struct Config {
     pub terrain_roughness: u16,
     pub moisture_scale: u32,
     pub fertility_multiplier: u16,
+    pub terrain_version: u8,
+    pub cognition: crate::cognition::Policy,
+    pub memory_capacity: usize,
+    pub planning_depth: usize,
+    pub planning_expansions: usize,
+    pub cognitive_metrics: bool,
 }
 
 impl Default for Config {
@@ -71,6 +77,12 @@ impl Default for Config {
             terrain_roughness: 700,
             moisture_scale: 256,
             fertility_multiplier: 1000,
+            terrain_version: 1,
+            cognition: crate::cognition::Policy::Greedy,
+            memory_capacity: 512,
+            planning_depth: 32,
+            planning_expansions: 1024,
+            cognitive_metrics: false,
         }
     }
 }
@@ -129,6 +141,17 @@ impl Config {
             || !(100..=2000).contains(&self.fertility_multiplier)
         {
             return Err("terrain settings out of range: sea_level 1000..9000, scales 128..8192, roughness 0..2000, fertility_multiplier 100..2000".into());
+        }
+        if !(1..=2).contains(&self.terrain_version) {
+            return Err("terrain_version must be 1 or 2".into());
+        }
+        if self.memory_capacity > 16_384
+            || self.planning_depth > 256
+            || self.planning_expansions > 65_536
+        {
+            return Err(
+                "memory_capacity, planning_depth, or planning_expansions exceeds its bound".into(),
+            );
         }
         Ok(self)
     }
@@ -196,6 +219,12 @@ impl Config {
                 "terrain_roughness" => self.terrain_roughness = number(key, value)?,
                 "moisture_scale" => self.moisture_scale = number(key, value)?,
                 "fertility_multiplier" => self.fertility_multiplier = number(key, value)?,
+                "terrain_version" => self.terrain_version = number(key, value)?,
+                "policy" => self.cognition = value.parse()?,
+                "memory_capacity" => self.memory_capacity = number(key, value)?,
+                "planning_depth" => self.planning_depth = number(key, value)?,
+                "planning_expansions" => self.planning_expansions = number(key, value)?,
+                "cognitive_metrics" => self.cognitive_metrics = boolean(key, value)?,
                 _ => return Err(format!("unknown option {key}")),
             }
         }
@@ -230,6 +259,9 @@ mod tests {
             "terrain=1 landscape=central",
             "terrain=1 sea_level=9999",
             "terrain=1 continental_scale=1",
+            "terrain_version=3",
+            "policy=omniscient",
+            "memory_capacity=16385",
             "chunk_budget=257",
             "harvest",
         ] {

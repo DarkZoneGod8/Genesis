@@ -104,7 +104,7 @@ impl World {
         }
     }
 
-    fn generate_configured(
+    pub(crate) fn generate_configured(
         &mut self,
         seed: u64,
         coord: ChunkCoord,

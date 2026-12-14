@@ -45,6 +45,7 @@ test('camera, chunk borders and signed agent inspection never request a tick', a
   const atAgent = { offsetX: 317.5, offsetY: 162.5, button: 0, pointerId: 1 };
   map.onpointerdown(atAgent);
   map.onpointerup(atAgent);
+  await new Promise(setImmediate);
   const inspector = nodes.get('agent').children[0];
   assert.equal(inspector.children[1].textContent, 19);
   assert.equal(inspector.children[3].textContent, '(-1, 0)');
@@ -52,6 +53,7 @@ test('camera, chunk borders and signed agent inspection never request a tick', a
   const atTile = { ...atAgent, offsetX: 312.5 };
   map.onpointerdown(atTile);
   map.onpointerup(atTile);
+  await new Promise(setImmediate);
   const tileInspector = nodes.get('agent').children[0];
   assert.equal(tileInspector.children[1].textContent, '(-2, 0)');
   assert.equal(tileInspector.children[3].textContent, 'Forest');
@@ -62,5 +64,5 @@ test('camera, chunk borders and signed agent inspection never request a tick', a
   map.listeners.wheel({ ...atAgent, deltaY: -100, preventDefault() {} });
   nodes.get('chunk-lines').onchange();
   nodes.get('fit').onclick();
-  assert.deepEqual(requests, [['/snapshot', 'GET']]);
+  assert.deepEqual(requests, [['/snapshot', 'GET'], ['/select?id=19', 'POST'], ['/select?id=none', 'POST']]);
 });

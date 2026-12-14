@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 const host = '127.0.0.1';
-const port = 8765;
+const port = Number(process.env.GENESIS_VIEWER_PORT ?? 8765);
 const origin = `http://${host}:${port}`;
 const executable = process.platform === 'win32' ? 'viewer_bridge.exe' : 'viewer_bridge';
 const engine = spawn(process.env.GENESIS_VIEWER_BRIDGE ?? fileURLToPath(new URL(`../target/release/${executable}`, import.meta.url)),
@@ -51,13 +51,18 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'POST' && req.headers.origin === origin) {
       if (url.pathname === '/tick') return send(200, await command('tick'), 'application/json');
+      if (url.pathname === '/select') {
+        const id = url.searchParams.get('id');
+        if (id !== 'none' && !/^\d{1,20}$/.test(id ?? '')) return send(400, 'Invalid agent ID');
+        return send(200, await command(id === 'none' ? 'inspect none' : 'inspect ' + id), 'application/json');
+      }
       if (url.pathname === '/restart') {
-        const keys = ['seed', 'ticks', 'population', 'initial_food', 'vision', 'metabolism', 'harvest', 'regeneration', 'landscape', 'demographics', 'initial_age', 'lifespan', 'maturity', 'reproduction', 'birth_interval', 'birth_cost', 'offspring_food', 'mutation_per_mille', 'vision_mutation', 'metabolism_mutation', 'vision_min', 'vision_max', 'metabolism_min', 'metabolism_max', 'expandable', 'chunk_budget', 'terrain', 'sea_level', 'continental_scale', 'terrain_roughness', 'moisture_scale', 'fertility_multiplier'];
+        const keys = ['seed', 'ticks', 'population', 'initial_food', 'vision', 'metabolism', 'harvest', 'regeneration', 'landscape', 'demographics', 'initial_age', 'lifespan', 'maturity', 'reproduction', 'birth_interval', 'birth_cost', 'offspring_food', 'mutation_per_mille', 'vision_mutation', 'metabolism_mutation', 'vision_min', 'vision_max', 'metabolism_min', 'metabolism_max', 'expandable', 'chunk_budget', 'terrain', 'sea_level', 'continental_scale', 'terrain_roughness', 'moisture_scale', 'fertility_multiplier', 'terrain_version', 'policy', 'memory_capacity', 'planning_depth', 'planning_expansions', 'cognitive_metrics'];
         const settings = [];
         for (const [key, value] of url.searchParams) {
           if (!keys.includes(key) || (key === 'landscape'
             ? !['random', 'dispersed', 'clustered', 'central'].includes(value)
-            : !/^\d{1,20}$/.test(value))) return send(400, 'Invalid configuration');
+            : key === 'policy' ? !['greedy', 'navigate', 'memory'].includes(value) : !/^\d{1,20}$/.test(value))) return send(400, 'Invalid configuration');
           settings.push(key + '=' + value);
         }
         if (!url.searchParams.has('ticks')) settings.push('ticks=18446744073709551615');

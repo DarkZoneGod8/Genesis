@@ -1,0 +1,46 @@
+seed,environment,policy,status,elapsed_seconds,requested_ticks,completed_ticks,initial_population,final_population,final_environmental_food,final_agent_food,food_regenerated,food_harvested,food_consumed,deaths,successful_movements,unique_observed,unique_visited,exploration_actions,planning_attempts,planning_successes,planning_failures,search_expansions,mean_expansions_per_agent_tick,memory_entries_final,memory_evictions,blocked_movements,generated_chunks,passable_area,terrain_version,error
+17,flat,greedy,completed,0.172079,250,250,40,40,40240,18023,27278,27623,10000,0,9910,,,0,0,0,0,0,0.000000,,0,0,1,4096,,
+17,flat,navigate,completed,0.133997,250,250,40,40,39776,20378,29169,29978,10000,0,2179,1866,339,0,10000,2189,0,247406,24.740600,0,0,10,1,4096,1,
+17,flat,memory,completed,0.404421,250,250,40,40,39776,20378,29169,29978,10000,0,2179,1866,339,0,10000,2189,0,589933,58.993300,2586,0,10,1,4096,1,
+17,barrier,greedy,completed,0.078082,250,250,40,40,170408,20120,29309,29720,10000,0,8922,,,0,0,0,0,0,0.000000,,0,0,5,20480,,
+17,barrier,navigate,completed,0.154897,250,250,40,40,264664,20378,29392,29978,10000,0,3219,5331,1450,0,10000,3232,0,250000,25.000000,0,0,13,7,26566,2,
+17,barrier,memory,completed,1.528047,250,250,40,40,264664,20378,29392,29978,10000,0,3219,5331,1450,0,10000,3232,0,1858013,185.801300,18330,1454,13,7,26566,2,
+17,scarcity,greedy,failed,0.041089,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration
+17,scarcity,navigate,failed,0.041627,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration
+17,scarcity,memory,failed,0.039179,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration
+29,flat,greedy,completed,0.058291,250,250,40,40,40122,17009,26310,26609,10000,0,9904,,,0,0,0,0,0,0.000000,,0,0,1,4096,,
+29,flat,navigate,completed,0.136110,250,250,40,40,39637,20082,28898,29682,10000,0,2223,1903,365,0,10000,2243,0,244560,24.456000,0,0,20,1,4096,1,
+29,flat,memory,completed,0.389516,250,250,40,40,39637,20082,28898,29682,10000,0,2223,1903,365,0,10000,2243,0,587618,58.761800,2567,0,20,1,4096,1,
+29,barrier,greedy,failed,0.046307,250,,40,,,,,,,,,,,,,,,,,,,,,,2,"Genesis: terrain origin has 0 passable tiles, insufficient for requested founder population 40"
+29,barrier,navigate,failed,0.049050,250,,40,,,,,,,,,,,,,,,,,,,,,,2,"Genesis: terrain origin has 0 passable tiles, insufficient for requested founder population 40"
+29,barrier,memory,failed,0.046281,250,,40,,,,,,,,,,,,,,,,,,,,,,2,"Genesis: terrain origin has 0 passable tiles, insufficient for requested founder population 40"
+29,scarcity,greedy,failed,0.042395,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration
+29,scarcity,navigate,failed,0.043663,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration
+29,scarcity,memory,failed,0.043243,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration
+43,flat,greedy,completed,0.057930,250,250,40,40,40863,16177,25408,25777,10000,0,9910,,,0,0,0,0,0,0.000000,,0,0,1,4096,,
+43,flat,navigate,completed,0.136213,250,250,40,40,40420,20306,29094,29906,10000,0,2221,1686,323,0,10000,2247,0,236517,23.651700,0,0,26,1,4096,1,
+43,flat,memory,completed,0.369632,250,250,40,40,40420,20306,29094,29906,10000,0,2221,1686,323,0,10000,2247,0,546095,54.609500,2351,0,26,1,4096,1,
+43,barrier,greedy,completed,0.068454,250,250,40,40,28814,19772,28883,29372,10000,0,8706,,,0,0,0,0,0,0.000000,,0,0,3,2665,,
+43,barrier,navigate,completed,0.142941,250,250,40,40,28731,20366,29394,29966,10000,0,2941,1010,456,0,10000,3096,0,215010,21.501000,0,0,155,3,2665,2,
+43,barrier,memory,completed,0.845643,250,250,40,40,28731,20366,29394,29966,10000,0,2941,1010,456,0,10000,3096,0,1126989,112.698900,7693,0,155,3,2665,2,
+43,scarcity,greedy,failed,0.045762,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration
+43,scarcity,navigate,failed,0.044532,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration
+43,scarcity,memory,failed,0.041187,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration
+71,flat,greedy,completed,0.059644,250,250,40,40,40935,16588,25817,26188,10000,0,9848,,,0,0,0,0,0,0.000000,,0,0,1,4096,,
+71,flat,navigate,completed,0.135147,250,250,40,40,40497,20331,29122,29931,10000,0,2170,1913,366,0,10000,2174,0,243780,24.378000,0,0,4,1,4096,1,
+71,flat,memory,completed,0.415606,250,250,40,40,40497,20331,29122,29931,10000,0,2170,1913,366,0,10000,2174,0,612626,61.262600,2806,0,4,1,4096,1,
+71,barrier,greedy,failed,0.045508,250,,40,,,,,,,,,,,,,,,,,,,,,,2,"Genesis: terrain origin has 0 passable tiles, insufficient for requested founder population 40"
+71,barrier,navigate,failed,0.042124,250,,40,,,,,,,,,,,,,,,,,,,,,,2,"Genesis: terrain origin has 0 passable tiles, insufficient for requested founder population 40"
+71,barrier,memory,failed,0.042785,250,,40,,,,,,,,,,,,,,,,,,,,,,2,"Genesis: terrain origin has 0 passable tiles, insufficient for requested founder population 40"
+71,scarcity,greedy,failed,0.044512,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration
+71,scarcity,navigate,failed,0.044189,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration
+71,scarcity,memory,failed,0.046306,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration
+113,flat,greedy,completed,0.074771,250,250,40,40,40920,17935,27212,27535,10000,0,9819,,,0,0,0,0,0,0.000000,,0,0,1,4096,,
+113,flat,navigate,completed,0.138621,250,250,40,40,40449,20328,29134,29928,10000,0,2241,1795,349,0,10000,2275,0,246471,24.647100,0,0,34,1,4096,1,
+113,flat,memory,completed,0.414181,250,250,40,40,40449,20328,29134,29928,10000,0,2241,1795,349,0,10000,2275,0,606847,60.684700,2665,0,34,1,4096,1,
+113,barrier,greedy,failed,0.047270,250,,40,,,,,,,,,,,,,,,,,,,,,,2,"Genesis: terrain origin has 0 passable tiles, insufficient for requested founder population 40"
+113,barrier,navigate,failed,0.046176,250,,40,,,,,,,,,,,,,,,,,,,,,,2,"Genesis: terrain origin has 0 passable tiles, insufficient for requested founder population 40"
+113,barrier,memory,failed,0.043411,250,,40,,,,,,,,,,,,,,,,,,,,,,2,"Genesis: terrain origin has 0 passable tiles, insufficient for requested founder population 40"
+113,scarcity,greedy,failed,0.041086,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration
+113,scarcity,navigate,failed,0.041358,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration
+113,scarcity,memory,failed,0.043896,250,,40,,,,,,,,,,,,,,,,,,,,,,2,Genesis: duplicate option regeneration

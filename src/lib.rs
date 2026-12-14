@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod chunks;
+pub mod cognition;
 mod config;
 mod demography;
 pub mod landscape;

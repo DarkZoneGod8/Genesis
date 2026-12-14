@@ -4,7 +4,12 @@ use genesis::SIDE;
 use genesis::research::{PopulationTraits, ResearchMetrics};
 use genesis::simulation::{Config, Metrics, Simulation};
 
-fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) -> io::Result<()> {
+fn snapshot(
+    mut out: impl Write,
+    sim: &Simulation,
+    metrics: Option<&Metrics>,
+    selected: Option<u64>,
+) -> io::Result<()> {
     let world = sim.world();
     let terrain_counts = world.terrain_counts();
     let agents = sim.agents();
@@ -123,7 +128,7 @@ fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) ->
     )?;
     write!(
         out,
-        ",\"seed\":\"{}\",\"duration\":\"{}\",\"finished\":{},\"landscape\":\"{}\",\"terrainEnabled\":{},\"seaLevel\":{},\"continentalScale\":{},\"terrainRoughness\":{},\"moistureScale\":{},\"fertilityMultiplier\":{},\"gini\":{},\"survival\":{},\"density\":{},\"median\":{},\"frequency\":{},\"passableDensity\":{},\"landArea\":{land_area},\"waterArea\":{water_area},\"passableArea\":{},\"terrainCounts\":[{},{},{},{},{},{},{}],\"agents\":[",
+        ",\"seed\":\"{}\",\"duration\":\"{}\",\"finished\":{},\"landscape\":\"{}\",\"terrainEnabled\":{},\"seaLevel\":{},\"continentalScale\":{},\"terrainRoughness\":{},\"moistureScale\":{},\"fertilityMultiplier\":{},\"terrainVersion\":{},\"policy\":\"{}\",\"memoryCapacity\":{},\"planningDepth\":{},\"planningExpansions\":{},\"gini\":{},\"survival\":{},\"density\":{},\"median\":{},\"frequency\":{},\"passableDensity\":{},\"landArea\":{land_area},\"waterArea\":{water_area},\"passableArea\":{},\"terrainCounts\":[{},{},{},{},{},{},{}],\"memoryEntries\":{},\"memoryEvictions\":{},\"explorationActions\":{},\"planningAttempts\":{},\"planningSuccesses\":{},\"planningFailures\":{},\"searchExpansions\":{},\"blockedMovements\":{},\"uniqueObserved\":{},\"uniqueVisited\":{},\"uniqueTrackingCapped\":{},\"agents\":[",
         settings.seed,
         settings.ticks,
         sim.completed_ticks() == settings.ticks,
@@ -134,6 +139,11 @@ fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) ->
         settings.terrain_roughness,
         settings.moisture_scale,
         settings.fertility_multiplier,
+        settings.terrain_version,
+        settings.cognition.name(),
+        settings.memory_capacity,
+        settings.planning_depth,
+        settings.planning_expansions,
         decimal(research.gini),
         decimal(research.survival),
         research.density,
@@ -147,7 +157,18 @@ fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) ->
         terrain_counts[3],
         terrain_counts[4],
         terrain_counts[5],
-        terrain_counts[6]
+        terrain_counts[6],
+        metrics.map_or(0, |m| m.memory_entries),
+        metrics.map_or(0, |m| m.memory_evictions),
+        metrics.map_or(0, |m| m.exploration_actions),
+        metrics.map_or(0, |m| m.planning_attempts),
+        metrics.map_or(0, |m| m.planning_successes),
+        metrics.map_or(0, |m| m.planning_failures),
+        metrics.map_or(0, |m| m.search_expansions),
+        metrics.map_or(0, |m| m.blocked_movements),
+        metrics.map_or(0, |m| m.unique_observed_locations),
+        metrics.map_or(0, |m| m.unique_visited_locations),
+        metrics.is_some_and(|m| m.unique_tracking_capped)
     )?;
     let mut movements = sim.last_moves().iter().peekable();
     for (index, agent) in agents.iter().enumerate() {
@@ -169,6 +190,37 @@ fn snapshot(mut out: impl Write, sim: &Simulation, metrics: Option<&Metrics>) ->
                 ",\"age\":{},\"lifespan\":{},\"maturity\":{},\"generation\":{},\"parent\":{parent}",
                 life.age, life.lifespan, life.maturity, life.generation
             )?;
+        }
+        if selected == Some(agent.id) {
+            write!(out, ",\"memory\":[")?;
+            for (memory_index, (position, cell)) in agent.cognition.memory.iter().enumerate() {
+                if memory_index > 0 {
+                    write!(out, ",")?;
+                }
+                write!(
+                    out,
+                    "{{\"x\":{},\"y\":{},\"terrain\":{},\"passable\":{},\"food\":{},\"capacity\":{},\"tick\":{}}}",
+                    position.x,
+                    position.y,
+                    cell.terrain as u8,
+                    cell.passable,
+                    cell.food,
+                    cell.capacity,
+                    cell.observed_tick
+                )?;
+            }
+            let target = agent.cognition.target.map_or_else(
+                || "null".into(),
+                |p| format!("{{\"x\":{},\"y\":{}}}", p.x, p.y),
+            );
+            write!(out, "],\"target\":{target},\"route\":[")?;
+            for (route_index, position) in agent.cognition.route.iter().enumerate() {
+                if route_index > 0 {
+                    write!(out, ",")?;
+                }
+                write!(out, "{{\"x\":{},\"y\":{}}}", position.x, position.y)?;
+            }
+            write!(out, "],\"rationale\":{:?}", agent.cognition.rationale)?;
         }
         while movements.peek().is_some_and(|m| m.id < agent.id) {
             movements.next();
@@ -199,6 +251,7 @@ fn serve(input: impl BufRead, mut output: impl Write) -> io::Result<Simulation> 
         ..Config::default()
     });
     let mut metrics = None;
+    let mut selected = None;
     for line in input.lines() {
         let line = line?;
         match line.as_str() {
@@ -207,6 +260,15 @@ fn serve(input: impl BufRead, mut output: impl Write) -> io::Result<Simulation> 
                 if let Some(tick) = sim.tick() {
                     metrics = Some(tick);
                 }
+            }
+            "inspect none" => {
+                selected = None;
+            }
+            inspect if inspect.starts_with("inspect ") => {
+                selected = inspect[8..]
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|id| sim.agents().iter().any(|agent| agent.id == *id));
             }
             reset if reset.starts_with("config ") => {
                 match Config::default()
@@ -246,7 +308,7 @@ fn serve(input: impl BufRead, mut output: impl Write) -> io::Result<Simulation> 
                 continue;
             }
         }
-        snapshot(&mut output, &sim, metrics.as_ref())?;
+        snapshot(&mut output, &sim, metrics.as_ref(), selected)?;
         output.flush()?;
     }
     Ok(sim)
@@ -269,6 +331,23 @@ mod tests {
     #[test]
     fn expandable_viewer_inspection_cannot_generate_chunks() {
         verify_replay("seed=71 ticks=64 expandable=1 chunk_budget=5", 5);
+    }
+
+    #[test]
+    fn selected_agent_snapshot_exposes_only_its_observed_memory_and_route() {
+        let input =
+            b"config seed=71 ticks=3 population=1 policy=memory\ninspect 0\nsnapshot\ntick\n";
+        let mut output = Vec::new();
+        let sim = serve(input.as_slice(), &mut output).unwrap();
+        let lines: Vec<_> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        assert!(lines[1].contains("\"memory\":["));
+        assert!(lines[1].contains("\"rationale\":"));
+        assert!(lines[2].contains("\"route\":["));
+        assert_eq!(sim.completed_ticks(), 1);
     }
 
     fn verify_replay(config_text: &str, expected_chunks: usize) {

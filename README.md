@@ -113,3 +113,32 @@ Terrain research exports use CSV schema 5, adding generated food/capacity flows,
 See [M2.3 geography report](research/M2.3.md) and the reproducible [exploratory run script](research/m23-run.mjs). The CSV in that report's folder includes all nine planned cases, including a high-sea-level seed whose origin had no passable founder tile.
 
 M2.3 validation passed formatting, strict Clippy, all 44 Rust tests, Node syntax/isolation checks, and a live HTTP viewer smoke test that exposed four generated chunks and advanced exactly one tick. The seed-42 10,000-tick legacy CSV SHA-256 still matches M1.2. Across three 100-run release initialization batches, terrain generation averaged 0.97 ms per 64 x 64 world (0.82-1.21 ms observed). The exploratory runs show strong seed/geography interactions and a case with no starting land; no matched-resource conclusion is claimed. High chunk-budget viewer payload and memory profiling remain open.
+
+## M2.4 individual cognition
+
+The default remains `policy=greedy` and preserves the original foraging rule. Compare it with `policy=navigate` (bounded route planning over current observations only) and `policy=memory` (bounded persistent spatial memory, route planning, and frontier seeking). No cognitive trait evolves in this milestone.
+
+```powershell
+cargo run --release -- --research "seed=17 ticks=500 policy=memory memory_capacity=512 planning_depth=32 planning_expansions=1024 terrain=1 terrain_version=2 expandable=1 chunk_budget=9" cognitive.csv
+```
+
+Each individual remembers at most `memory_capacity` locations (default 512, maximum 16,384). Entries contain observed passability/terrain, food, capacity, and observation tick. Food is dynamic and stale; terrain and capacity are static. A remembered food stock is discounted by `1000 / (1000 + 25 × age_in_ticks)`. When full, memory evicts the oldest observation, breaking ties by signed row then column; new observation ticks and all tie breaks are deterministic. Newborns start with empty acquired memory.
+
+Planning uses cardinal BFS over known passable locations only. `planning_depth` defaults to 32 steps (maximum 256); `planning_expansions` defaults to 1,024 (maximum 65,536). The search stops at either bound. It is rebuilt once per individual per tick; a blocked first move clears the route, and normal synchronous conflict resolution remains authoritative. Current occupied tiles visible within the individual's vision are excluded from its search. Occupancy outside vision can still invalidate a later route step. Unknown terrain is never treated as passable or queried through the viewer.
+
+The decision score for a known food tile is the discounted integer food estimate divided by shortest-path distance plus one, scaled by 1,000. Ties use signed row then column. The agent selects the best positive-scoring reachable food tile. Memory policy considers a known frontier only when inventory is at most metabolism plus one; it chooses a frontier over food only when the frontier score (`1000 / (distance + 1)`) exceeds the food score and the resource is beyond current vision. If no reachable known food exists, it explores a frontier only while hungry. Otherwise it stays. A frontier is a known passable tile adjacent to an unobserved coordinate. Exploration does not reward chunk generation and never bypasses the existing chunk budget.
+
+`cognitive_metrics=1` enables research instrumentation for the greedy baseline without changing its decisions or random streams. It records observed/visited unique locations up to 100,000, memory entries and evictions, exploration actions, planning results and expansions, and blocked moves. Its observation scan adds instrumentation cost; use the same setting across policy controls. Cognitive runs emit schema 6; legacy greedy runs retain their prior CSV schema unless instrumentation is requested. The viewer offers absolute food abundance and relative stock overlays separately, optional remembered-location and route overlays, and a selected-agent inspector with memory, target, route, and rationale. Selection and overlays do not advance the simulation or generate chunks.
+
+Reproduce the predeclared 36-run pilot and 50-tick memory/working-set benchmark on Windows:
+
+```powershell
+cargo build --release --offline
+node research/m24-run.mjs target/release/genesis.exe research/m24-pilot-final.csv
+powershell -ExecutionPolicy Bypass -File research/m24-memory-bench.ps1 -Executable target/release/genesis.exe -OutputCsv research/m24-memory.csv
+node viewer/smoke.mjs target/release/viewer_bridge.exe
+```
+
+The pilot uses four matched seeds (17, 43, 71, 113), three fixed conditions, 40 founders, 250 ticks, and reproduction disabled. All final 36 runs completed; no run went extinct. The scarcity condition did cause starvation under greedy foraging. The navigation and memory policies had identical final populations in all 12 matched cells; the memory policy recorded no exploration actions in this pilot and added search cost. Under scarcity, the two cognitive policies retained 40 agents versus 3-9 for greedy. Treat this as exploratory evidence from four seeds, not an established advantage or evidence that persistent memory helps. Earlier setup/configuration failures are retained in separate CSVs; the final pilot excludes none of its planned valid cells. See [M2.4 research report](research/M2.4.md) for the failure log, terrain audit, measured working set, and limitations.
+
+Terrain normalization is now versioned. `terrain_version=1` remains the default and reproduces M2.3's elevation behavior. `terrain_version=2` divides by the actual sum of the elevation noise weights; select it explicitly for new studies. Four 256 x 256 samples per version show materially different means and terrain mixes, so version 2 is not an in-place replacement for prior runs.

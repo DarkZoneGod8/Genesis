@@ -58,9 +58,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     const WORLD_COLUMNS: &str = "initial_generated_food,initial_generated_capacity,new_generated_food,new_generated_capacity,generated_chunks,new_chunks,generated_area,cross_boundary_movements";
     const TERRAIN_COLUMNS: &str = "generated_land_area,generated_water_area,passable_area,passable_land_density,deep_water,shallow_water,grassland,forest,desert,hills,mountains";
     let demographic_csv = config.demographics || config.expandable;
-    let extended_csv = demographic_csv || config.terrain;
+    let cognitive_csv =
+        config.cognition != genesis::cognition::Policy::Greedy || config.cognitive_metrics;
+    const COGNITIVE_COLUMNS: &str = "policy,memory_entries,memory_capacity,memory_evictions,exploration_actions,planning_attempts,planning_successes,planning_failures,search_expansions,blocked_movements,unique_observed_locations,unique_visited_locations,unique_tracking_capped,terrain_version";
+    let extended_csv = demographic_csv || config.terrain || cognitive_csv;
     let world_header = format!(
-        "{}{}",
+        "{}{}{}",
         if config.expandable || config.terrain {
             format!(",{WORLD_COLUMNS}")
         } else {
@@ -68,6 +71,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         },
         if config.terrain {
             format!(",{TERRAIN_COLUMNS}")
+        } else {
+            String::new()
+        },
+        if cognitive_csv {
+            format!(
+                ",{COGNITIVE_COLUMNS}{}",
+                if demographic_csv {
+                    String::new()
+                } else {
+                    ",starvation_deaths".to_owned()
+                }
+            )
         } else {
             String::new()
         }
@@ -79,7 +94,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Metrics::CSV_HEADER,
             ResearchMetrics::CSV_COLUMNS
         )?;
-    } else if extended {
+    } else if extended_csv {
         writeln!(
             output,
             "schema_version,{},{}{}",
@@ -100,7 +115,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             write!(
                 output,
                 "{},",
-                if config.terrain {
+                if cognitive_csv {
+                    6
+                } else if config.terrain {
                     5
                 } else if config.expandable {
                     4
@@ -163,6 +180,29 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 for count in metrics.terrain_counts {
                     write!(output, ",{count}")?;
+                }
+            }
+            if cognitive_csv {
+                write!(
+                    output,
+                    ",{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                    config.cognition.name(),
+                    metrics.memory_entries,
+                    config.memory_capacity,
+                    metrics.memory_evictions,
+                    metrics.exploration_actions,
+                    metrics.planning_attempts,
+                    metrics.planning_successes,
+                    metrics.planning_failures,
+                    metrics.search_expansions,
+                    metrics.blocked_movements,
+                    metrics.unique_observed_locations,
+                    metrics.unique_visited_locations,
+                    metrics.unique_tracking_capped,
+                    config.terrain_version
+                )?;
+                if !demographic_csv {
+                    write!(output, ",{}", metrics.starvation_deaths)?;
                 }
             }
             writeln!(output)?;

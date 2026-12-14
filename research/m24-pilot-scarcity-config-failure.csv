@@ -1,0 +1,37 @@
+seed,environment,policy,status,elapsed_seconds,requested_ticks,completed_ticks,initial_population,final_population,final_environmental_food,final_agent_food,food_regenerated,food_harvested,food_consumed,deaths,successful_movements,unique_observed,unique_visited,exploration_actions,planning_attempts,planning_successes,planning_failures,search_expansions,mean_expansions_per_agent_tick,memory_entries_final,memory_evictions,blocked_movements,generated_chunks,passable_area,terrain_version,error
+17,flat,greedy,completed,0.060628,250,250,40,40,40240,18023,27278,27623,10000,0,9910,,,0,0,0,0,0,0.000000,,0,0,1,4096,,
+17,flat,navigate,completed,0.134172,250,250,40,40,39776,20378,29169,29978,10000,0,2179,1866,339,0,10000,2189,0,247406,24.740600,0,0,10,1,4096,1,
+17,flat,memory,completed,0.395680,250,250,40,40,39776,20378,29169,29978,10000,0,2179,1866,339,0,10000,2189,0,589933,58.993300,2586,0,10,1,4096,1,
+17,barrier,greedy,completed,0.081184,250,250,40,40,170408,20120,29309,29720,10000,0,8922,,,0,0,0,0,0,0.000000,,0,0,5,20480,,
+17,barrier,navigate,completed,0.159928,250,250,40,40,287381,20378,29392,29978,10000,0,3219,5331,1450,0,10000,3232,0,250000,25.000000,0,0,13,7,28557,2,
+17,barrier,memory,completed,1.527125,250,250,40,40,287381,20378,29392,29978,10000,0,3219,5331,1450,0,10000,3232,0,1858013,185.801300,18330,1454,13,7,28557,2,
+17,scarcity,greedy,failed,0.041693,250,,40,,,,,,,,,,,,,,,,,,,,,,1,Genesis: duplicate option harvest
+17,scarcity,navigate,failed,0.039551,250,,40,,,,,,,,,,,,,,,,,,,,,,1,Genesis: duplicate option harvest
+17,scarcity,memory,failed,0.039542,250,,40,,,,,,,,,,,,,,,,,,,,,,1,Genesis: duplicate option harvest
+43,flat,greedy,completed,0.054826,250,250,40,40,40863,16177,25408,25777,10000,0,9910,,,0,0,0,0,0,0.000000,,0,0,1,4096,,
+43,flat,navigate,completed,0.143160,250,250,40,40,40420,20306,29094,29906,10000,0,2221,1686,323,0,10000,2247,0,236517,23.651700,0,0,26,1,4096,1,
+43,flat,memory,completed,0.372973,250,250,40,40,40420,20306,29094,29906,10000,0,2221,1686,323,0,10000,2247,0,546095,54.609500,2351,0,26,1,4096,1,
+43,barrier,greedy,completed,0.091739,250,250,40,40,236639,20220,29400,29820,10000,0,8915,,,0,0,0,0,0,0.000000,,0,0,7,21896,,
+43,barrier,navigate,completed,0.173397,250,250,40,40,271338,20400,29388,30000,10000,0,2693,5231,1451,0,10000,2702,0,236993,23.699300,0,0,9,8,25992,2,
+43,barrier,memory,completed,1.350435,250,250,40,40,271338,20400,29388,30000,10000,0,2693,5231,1451,0,10000,2702,0,1666808,166.680800,13414,266,9,8,25992,2,
+43,scarcity,greedy,failed,0.046418,250,,40,,,,,,,,,,,,,,,,,,,,,,1,Genesis: duplicate option harvest
+43,scarcity,navigate,failed,0.041598,250,,40,,,,,,,,,,,,,,,,,,,,,,1,Genesis: duplicate option harvest
+43,scarcity,memory,failed,0.042781,250,,40,,,,,,,,,,,,,,,,,,,,,,1,Genesis: duplicate option harvest
+71,flat,greedy,completed,0.061958,250,250,40,40,40935,16588,25817,26188,10000,0,9848,,,0,0,0,0,0,0.000000,,0,0,1,4096,,
+71,flat,navigate,completed,0.154348,250,250,40,40,40497,20331,29122,29931,10000,0,2170,1913,366,0,10000,2174,0,243780,24.378000,0,0,4,1,4096,1,
+71,flat,memory,completed,0.426014,250,250,40,40,40497,20331,29122,29931,10000,0,2170,1913,366,0,10000,2174,0,612626,61.262600,2806,0,4,1,4096,1,
+71,barrier,greedy,completed,0.087541,250,250,40,40,133227,19475,28642,29075,10000,0,8987,,,0,0,0,0,0,0.000000,,0,0,6,11235,,
+71,barrier,navigate,completed,0.163926,250,250,40,40,71589,20191,29215,29791,10000,0,3695,2648,772,0,10000,3957,0,201276,20.127600,0,0,262,5,7139,2,
+71,barrier,memory,completed,1.111794,250,250,40,40,71589,20191,29215,29791,10000,0,3695,2648,772,0,10000,3957,0,1361093,136.109300,10693,0,262,5,7139,2,
+71,scarcity,greedy,failed,0.042688,250,,40,,,,,,,,,,,,,,,,,,,,,,1,Genesis: duplicate option harvest
+71,scarcity,navigate,failed,0.043073,250,,40,,,,,,,,,,,,,,,,,,,,,,1,Genesis: duplicate option harvest
+71,scarcity,memory,failed,0.043508,250,,40,,,,,,,,,,,,,,,,,,,,,,1,Genesis: duplicate option harvest
+113,flat,greedy,completed,0.059627,250,250,40,40,40920,17935,27212,27535,10000,0,9819,,,0,0,0,0,0,0.000000,,0,0,1,4096,,
+113,flat,navigate,completed,0.142429,250,250,40,40,40449,20328,29134,29928,10000,0,2241,1795,349,0,10000,2275,0,246471,24.647100,0,0,34,1,4096,1,
+113,flat,memory,completed,0.417002,250,250,40,40,40449,20328,29134,29928,10000,0,2241,1795,349,0,10000,2275,0,606847,60.684700,2665,0,34,1,4096,1,
+113,barrier,greedy,completed,0.071102,250,250,40,40,87291,10752,20199,20352,10000,0,6752,,,0,0,0,0,0,0.000000,,0,0,5,14816,,
+113,barrier,navigate,completed,0.137958,250,250,40,40,68675,8143,17524,17743,10000,0,2493,1912,667,0,10000,2577,0,208194,20.819400,0,0,84,4,10979,2,
+113,barrier,memory,completed,0.933047,250,250,40,40,68675,8143,17524,17743,10000,0,2493,1912,667,0,10000,2577,0,1046917,104.691700,9173,4282,84,4,10979,2,
+113,scarcity,greedy,failed,0.045344,250,,40,,,,,,,,,,,,,,,,,,,,,,1,Genesis: duplicate option harvest
+113,scarcity,navigate,failed,0.041537,250,,40,,,,,,,,,,,,,,,,,,,,,,1,Genesis: duplicate option harvest
+113,scarcity,memory,failed,0.043109,250,,40,,,,,,,,,,,,,,,,,,,,,,1,Genesis: duplicate option harvest

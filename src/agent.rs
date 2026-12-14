@@ -1,6 +1,6 @@
 use crate::{SIDE, Tile, World};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Position {
     pub x: i32,
     pub y: i32,
@@ -14,6 +14,7 @@ pub struct Agent {
     pub metabolism: u32,
     pub vision: usize,
     pub lifecycle: Option<Lifecycle>,
+    pub cognition: crate::cognition::CognitiveState,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +37,7 @@ impl Agent {
             metabolism: 1,
             vision: 3,
             lifecycle: None,
+            cognition: crate::cognition::CognitiveState::default(),
         })
     }
 
