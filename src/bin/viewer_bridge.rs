@@ -1,6 +1,7 @@
 use std::io::{self, BufRead, Write};
 
 use genesis::SIDE;
+use genesis::chunks::ChunkCoord;
 use genesis::research::{PopulationTraits, ResearchMetrics};
 use genesis::simulation::{Config, Metrics, Simulation};
 
@@ -9,6 +10,7 @@ fn snapshot(
     sim: &Simulation,
     metrics: Option<&Metrics>,
     selected: Option<u64>,
+    include_terrain: bool,
 ) -> io::Result<()> {
     let world = sim.world();
     let terrain_counts = world.terrain_counts();
@@ -24,57 +26,59 @@ fn snapshot(
         agents.len(),
         world.total_food()
     )?;
-    for (index, (coord, rows)) in world.chunks().enumerate() {
-        if index != 0 {
-            write!(out, ",")?;
-        }
-        write!(out, "{{\"x\":{},\"y\":{},", coord.x, coord.y)?;
-        for (index, (name, values)) in [
-            (
-                "food",
-                rows.iter()
-                    .flatten()
-                    .map(|t| t.food.to_string())
-                    .collect::<Vec<_>>(),
-            ),
-            (
-                "capacity",
-                rows.iter()
-                    .flatten()
-                    .map(|t| t.capacity.to_string())
-                    .collect(),
-            ),
-            (
-                "elevation",
-                rows.iter()
-                    .flatten()
-                    .map(|t| t.elevation.to_string())
-                    .collect(),
-            ),
-            (
-                "moisture",
-                rows.iter()
-                    .flatten()
-                    .map(|t| t.moisture.to_string())
-                    .collect(),
-            ),
-            (
-                "terrain",
-                rows.iter()
-                    .flatten()
-                    .map(|t| (t.terrain as u8).to_string())
-                    .collect(),
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if index > 0 {
+    if include_terrain {
+        for (index, (coord, rows)) in world.chunks().enumerate() {
+            if index != 0 {
                 write!(out, ",")?;
             }
-            write!(out, "\"{name}\":[{}]", values.join(","))?;
+            write!(out, "{{\"x\":{},\"y\":{},", coord.x, coord.y)?;
+            for (index, (name, values)) in [
+                (
+                    "food",
+                    rows.iter()
+                        .flatten()
+                        .map(|t| t.food.to_string())
+                        .collect::<Vec<_>>(),
+                ),
+                (
+                    "capacity",
+                    rows.iter()
+                        .flatten()
+                        .map(|t| t.capacity.to_string())
+                        .collect(),
+                ),
+                (
+                    "elevation",
+                    rows.iter()
+                        .flatten()
+                        .map(|t| t.elevation.to_string())
+                        .collect(),
+                ),
+                (
+                    "moisture",
+                    rows.iter()
+                        .flatten()
+                        .map(|t| t.moisture.to_string())
+                        .collect(),
+                ),
+                (
+                    "terrain",
+                    rows.iter()
+                        .flatten()
+                        .map(|t| (t.terrain as u8).to_string())
+                        .collect(),
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if index > 0 {
+                    write!(out, ",")?;
+                }
+                write!(out, "\"{name}\":[{}]", values.join(","))?;
+            }
+            write!(out, "}}")?;
         }
-        write!(out, "}}")?;
     }
     let (new_chunks, generated_food, generated_capacity, crossings) =
         metrics.map_or((0, 0, 0, 0), |m| {
@@ -87,7 +91,7 @@ fn snapshot(
         });
     write!(
         out,
-        "],\"chunkCount\":{},\"area\":{},\"newChunks\":{new_chunks},\"generatedFood\":{generated_food},\"generatedCapacity\":{generated_capacity},\"crossings\":{crossings}",
+        "],\"includesTerrain\":{include_terrain},\"chunkCount\":{},\"area\":{},\"newChunks\":{new_chunks},\"generatedFood\":{generated_food},\"generatedCapacity\":{generated_capacity},\"crossings\":{crossings}",
         world.chunk_count(),
         world.generated_area()
     )?;
@@ -128,12 +132,14 @@ fn snapshot(
     )?;
     write!(
         out,
-        ",\"seed\":\"{}\",\"duration\":\"{}\",\"finished\":{},\"landscape\":\"{}\",\"terrainEnabled\":{},\"seaLevel\":{},\"continentalScale\":{},\"terrainRoughness\":{},\"moistureScale\":{},\"fertilityMultiplier\":{},\"terrainVersion\":{},\"policy\":\"{}\",\"memoryCapacity\":{},\"planningDepth\":{},\"planningExpansions\":{},\"gini\":{},\"survival\":{},\"density\":{},\"median\":{},\"frequency\":{},\"passableDensity\":{},\"landArea\":{land_area},\"waterArea\":{water_area},\"passableArea\":{},\"terrainCounts\":[{},{},{},{},{},{},{}],\"memoryEntries\":{},\"memoryEvictions\":{},\"explorationActions\":{},\"planningAttempts\":{},\"planningSuccesses\":{},\"planningFailures\":{},\"searchExpansions\":{},\"blockedMovements\":{},\"uniqueObserved\":{},\"uniqueVisited\":{},\"uniqueTrackingCapped\":{},\"agents\":[",
+        ",\"seed\":\"{}\",\"duration\":\"{}\",\"finished\":{},\"landscape\":\"{}\",\"terrainEnabled\":{},\"expandable\":{},\"chunkBudget\":{},\"seaLevel\":{},\"continentalScale\":{},\"terrainRoughness\":{},\"moistureScale\":{},\"fertilityMultiplier\":{},\"terrainVersion\":{},\"policy\":\"{}\",\"memoryCapacity\":{},\"planningDepth\":{},\"planningExpansions\":{},\"gini\":{},\"survival\":{},\"density\":{},\"median\":{},\"frequency\":{},\"passableDensity\":{},\"landArea\":{land_area},\"waterArea\":{water_area},\"passableArea\":{},\"terrainCounts\":[{},{},{},{},{},{},{}],\"memoryEntries\":{},\"memoryEvictions\":{},\"explorationActions\":{},\"planningAttempts\":{},\"planningSuccesses\":{},\"planningFailures\":{},\"searchExpansions\":{},\"blockedMovements\":{},\"uniqueObserved\":{},\"uniqueVisited\":{},\"uniqueTrackingCapped\":{},\"agents\":[",
         settings.seed,
         settings.ticks,
         sim.completed_ticks() == settings.ticks,
         settings.landscape.name(),
         settings.terrain,
+        settings.expandable,
+        settings.chunk_budget,
         settings.sea_level,
         settings.continental_scale,
         settings.terrain_roughness,
@@ -256,9 +262,30 @@ fn serve(input: impl BufRead, mut output: impl Write) -> io::Result<Simulation> 
         let line = line?;
         match line.as_str() {
             "snapshot" => {}
-            "tick" => {
+            "tick" | "game-tick" => {
                 if let Some(tick) = sim.tick() {
                     metrics = Some(tick);
+                }
+            }
+            explore if explore.starts_with("explore ") => {
+                let coordinates: Vec<_> = explore[8..].split_whitespace().collect();
+                let parsed =
+                    coordinates
+                        .as_slice()
+                        .try_into()
+                        .ok()
+                        .and_then(|[x, y]: [&str; 2]| {
+                            Some((x.parse::<i32>().ok()?, y.parse::<i32>().ok()?))
+                        });
+                let Some((x, y)) = parsed else {
+                    writeln!(output, "{{\"error\":\"Invalid chunk coordinates\"}}")?;
+                    output.flush()?;
+                    continue;
+                };
+                if let Err(error) = sim.discover_chunk(ChunkCoord { x, y }) {
+                    writeln!(output, "{{\"error\":{error:?}}}")?;
+                    output.flush()?;
+                    continue;
                 }
             }
             "inspect none" => {
@@ -308,7 +335,13 @@ fn serve(input: impl BufRead, mut output: impl Write) -> io::Result<Simulation> 
                 continue;
             }
         }
-        snapshot(&mut output, &sim, metrics.as_ref(), selected)?;
+        snapshot(
+            &mut output,
+            &sim,
+            metrics.as_ref(),
+            selected,
+            line != "game-tick",
+        )?;
         output.flush()?;
     }
     Ok(sim)

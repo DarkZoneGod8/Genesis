@@ -50,6 +50,57 @@ The canvas reads snapshots from the Rust bridge. The Node server binds to loopba
 
 Rust formatting and strict Clippy passed. All 14 Rust tests passed, including a 64-tick bridge replay that compares complete engine state and RNG with a headless simulation and checks repeated inspection responses. The 10,000-tick CLI CSV for seed 42 matched M1.2 byte for byte. The JavaScript syntax check passed. The project director launched the viewer locally and confirmed it rendered. The workspace browser could not reach loopback, so individual interactions were not independently verified there.
 
+## G1 playable 3D prototype
+
+G1 adds a browser-based 3D exploration client over the existing Rust engine and local HTTP bridge. The simulation remains authoritative for NPC positions, resource actions, reproduction, terrain and ticks. The human is an exploration controller only: their movement does not occupy tiles or participate in NPC decisions. Foragers can be inspected, but dialogue, teaching and authoritative player-NPC interaction are not implemented. Moving the character into an unknown chunk sends an explicit `explore` request that deterministically generates that chunk from the seed. Merely turning, switching cameras, inspecting an NPC, or viewing overlays never requests generation.
+
+### Launch on Windows
+
+Install Rust/Cargo and Node.js. From the repository directory, double-click `launch_game.bat`, or run:
+
+```powershell
+.\launch_game.bat
+```
+
+Open [http://127.0.0.1:18767/game](http://127.0.0.1:18767/game). Keep the console open while playing; press Ctrl+C there to stop the server. The script builds the bridge in `target/g1` so it does not overwrite a bridge used by the existing 2D viewer. The original research viewer remains at [http://127.0.0.1:8765/](http://127.0.0.1:8765/) when its server is running. Set `GENESIS_VIEWER_PORT` before running the batch file to choose a different port. The 3D client loads a pinned Three.js module and fonts from public CDNs, so the first launch needs an internet connection. No imported art assets are used.
+
+### Default demonstration world
+
+- Seed 17, 40 foragers, local-navigation policy, terrain generator version 2, sea level 5,500, expandable world with a 16-chunk cap.
+- The default keeps a stable population with lifecycle and reproduction off. The start screen has an explicit **Births and aging** option. When enabled, it uses a 600-tick lifespan, maturity and birth interval 30, birth cost 20, offspring transfer 10, and no mutation. This is a fast-growth experiment: seed 17 grew from 40 to 5,547 inhabitants in 250 release ticks, so leave it off for the normal exploration demo.
+- The start screen lets you choose seed, population, policy, lifecycle, and simulation rate without editing code.
+- NPCs decide on discrete ticks. The default is 4 ticks per second; choose 1, 2, 4 or 8. The viewer interpolates NPC meshes between authoritative tile positions and never writes interpolated positions back to Rust.
+
+### Controls
+
+| Input | Action |
+|---|---|
+| WASD | Move relative to the facing camera: W forward, A left, S back, D right |
+| Shift | Run |
+| Mouse | Look; click the world to capture the pointer, Esc to release |
+| F1 / F2 / F3 | First-person / third-person / overhead camera |
+| P or Pause/Resume | Pause or resume NPC simulation |
+| Single tick | Advance exactly one engine tick |
+| Click an NPC | Open its read-only inspector |
+| E near a forager | Inspect the closest forager within 3.5 world units |
+| E near a tree | Examine the nearby decorative tree |
+
+Terrain is built directly from the engine's generated tile elevation and terrain classes. Water is a nonwalkable surface at the configured sea level; elevation affects the low-poly surface and player slope collision. Biomes use generated pixel-scale textures and color palettes; vegetation placement is a deterministic visual rule keyed by seed and coordinates. It is decorative and does not add trees or other obstacles to the authoritative world. Press E near a tree to examine it; gathering is not implemented. Press E near a forager or click one to open its read-only inspector. Route and memory overlays are optional and appear after selecting an NPC. The HUD reports seed, tick, living population, generated land area and rendered frames per second.
+
+### Architecture and trade-offs
+
+Three.js is the G1 presentation layer because this repository already has a Node loopback server, a JSON bridge, a browser viewer and a standalone Rust engine. It avoids adding a second simulation runtime or a large Cargo graphics dependency to the immediate prototype. Bevy would keep the renderer in Rust and offers a unified native ECS, but adds compile/download cost and would require a new native UI/asset pipeline. Godot provides a full editor and packaged game workflow, but this repository would need a Rust GDExtension/API boundary and a separate engine project. Three.js offers fast iteration and future browser clients, while requiring custom character collision and presenting an internet/CDN dependency. This choice is for G1 and does not lock a later multiplayer client or authoritative server design.
+
+The Node server is a local transport and static-file host, not simulation authority. It relays tick, reset, inspect and explicit chunk-discovery requests to one Rust `viewer_bridge` process. Read-only presentation controls do not invoke engine state changes. Player exploration is an intentional exception: generating a new chunk makes geography/resources available to later NPC ticks, while consuming no simulation tick and changing no NPC position, memory, or movement random state at the moment of discovery.
+
+### Verification and known limits
+
+Rust tests cover deterministic explicit discovery, signed chunk coordinates, idempotent revisits, budget limits and tick-neutral generation. The HTTP smoke test serves both viewers, checks terrain version 2, generates a chunk through the player endpoint without advancing the clock, and then verifies tick and cognitive-inspection output. These checks validate engine/bridge behavior; they do not replace a manual visual playtest.
+
+The prototype is a third-person/first-person exploration demo, not a finished game. Player movement uses tile-level land/slope collision and is not an authoritative agent. NPCs do not avoid the player, physical vegetation, or each other visually; only the existing engine occupancy rules apply to their tiles. Tree interaction is inspection only; trees have no collision or gathering behavior. NPC inspection is read-only; there is no dialogue, teaching, inventory UI, multiplayer, save/load, audio, authored character animation, hydrology, or packaged installer. Chunk streaming and render culling are intentionally simple, the 256-chunk budget is a hard limit, and agent-triggered generation can still occur under the existing M2.2 engine policy. Record browser launch, visual quality, performance and movement issues from the project director's playtest before selecting the next milestone.
+
+See the [G1 implementation note](research/G1.md) for source paths, checks and the handoff state.
+
 ## M1.4 research runs
 
 The positional CLI and its CSV are still supported. Use `--research` for configurable runs and schema version 2:

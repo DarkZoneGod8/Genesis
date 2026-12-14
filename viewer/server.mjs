@@ -31,6 +31,11 @@ function command(value) {
 
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
+  ['/game', ['player.html', 'text/html']],
+  ['/player.html', ['player.html', 'text/html']],
+  ['/player.js', ['player.js', 'text/javascript']],
+  ['/player-controls.mjs', ['player-controls.mjs', 'text/javascript']],
+  ['/player.css', ['player.css', 'text/css']],
   ['/viewer.js', ['viewer.js', 'text/javascript']],
   ['/viewer.css', ['viewer.css', 'text/css']],
 ]);
@@ -49,8 +54,19 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/snapshot') {
       return send(200, await command('snapshot'), 'application/json');
     }
+    if (req.method === 'GET' && url.pathname === '/terrain') {
+      return send(200, await command('snapshot'), 'application/json');
+    }
     if (req.method === 'POST' && req.headers.origin === origin) {
       if (url.pathname === '/tick') return send(200, await command('tick'), 'application/json');
+      if (url.pathname === '/game-tick') return send(200, await command('game-tick'), 'application/json');
+      if (url.pathname === '/explore') {
+        const x = url.searchParams.get('x');
+        const y = url.searchParams.get('y');
+        if (!/^-?\d{1,8}$/.test(x ?? '') || !/^-?\d{1,8}$/.test(y ?? '')) return send(400, 'Invalid chunk coordinates');
+        const row = await command(`explore ${x} ${y}`);
+        return send(JSON.parse(row).error ? 409 : 200, row, 'application/json');
+      }
       if (url.pathname === '/select') {
         const id = url.searchParams.get('id');
         if (id !== 'none' && !/^\d{1,20}$/.test(id ?? '')) return send(400, 'Invalid agent ID');

@@ -173,6 +173,24 @@ impl Simulation {
         &self.last_moves
     }
 
+    /// Generate one explicitly discovered chunk for a player exploration request.
+    /// This does not advance a tick or alter agents, their memories, or movement RNG.
+    pub fn discover_chunk(&mut self, coord: crate::chunks::ChunkCoord) -> Result<bool, String> {
+        if !self.config.expandable {
+            return Err("player exploration requires expandable=1".into());
+        }
+        if self.world.contains_chunk(coord) {
+            return Ok(false);
+        }
+        if self.world.chunk_count() >= self.config.chunk_budget {
+            return Err("world chunk budget reached".into());
+        }
+        let generated = self
+            .world
+            .generate_configured(self.config.seed, coord, self.config);
+        Ok(generated.chunks > 0)
+    }
+
     pub fn tick(&mut self) -> Option<Metrics> {
         if self.completed_ticks == self.config.ticks {
             return None;
@@ -348,6 +366,62 @@ impl Simulation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_player_discovery_is_deterministic_and_tick_neutral() {
+        let config = Config::default()
+            .with_options("seed=17 ticks=20 terrain=1 terrain_version=2 expandable=1 chunk_budget=3 population=0")
+            .unwrap();
+        let mut first = Simulation::new(config);
+        let mut replay = Simulation::new(config);
+        let origin_agents: Vec<_> = first
+            .agents
+            .iter()
+            .map(|agent| (agent.id, agent.position()))
+            .collect();
+        let chunk = crate::chunks::ChunkCoord { x: -1, y: 0 };
+
+        assert!(first.discover_chunk(chunk).unwrap());
+        assert!(replay.discover_chunk(chunk).unwrap());
+        assert_eq!(first, replay);
+        assert_eq!(first.completed_ticks(), 0);
+        assert_eq!(
+            first
+                .agents
+                .iter()
+                .map(|agent| (agent.id, agent.position()))
+                .collect::<Vec<_>>(),
+            origin_agents
+        );
+        assert!(!first.discover_chunk(chunk).unwrap());
+        assert_eq!(first.world.chunk_count(), 2);
+        assert!(first.world.tile_at(Position { x: -1, y: 0 }).is_some());
+
+        assert!(first.tick().is_some());
+        assert!(replay.tick().is_some());
+        assert_eq!(first.agents, replay.agents);
+    }
+
+    #[test]
+    fn explicit_player_discovery_obeys_expandable_world_budget() {
+        let fixed = Config::default().with_options("population=0").unwrap();
+        let mut fixed = Simulation::new(fixed);
+        assert!(
+            fixed
+                .discover_chunk(crate::chunks::ChunkCoord { x: 1, y: 0 })
+                .is_err()
+        );
+
+        let limited = Config::default()
+            .with_options("population=0 expandable=1 chunk_budget=1")
+            .unwrap();
+        let mut limited = Simulation::new(limited);
+        assert!(
+            limited
+                .discover_chunk(crate::chunks::ChunkCoord { x: 1, y: 0 })
+                .is_err()
+        );
+    }
 
     #[test]
     fn deterministic_multi_tick_replay_preserves_occupancy() {

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Genesis — World Explorer</title>
+<link rel="stylesheet" href="/player.css">
+<script type="module" src="/player.js"></script>
+</head>
+<body>
+<canvas id="world" aria-label="Genesis three dimensional world"></canvas>
+<div id="hud" class="hidden">
+  <div class="brand"><b>GENESIS</b><span>WORLD EXPLORER</span></div>
+  <div id="stats" class="stats"></div>
+  <div class="toolbar">
+    <button id="pause">Pause</button>
+    <button id="step">Single tick</button>
+    <label>Simulation <select id="rate"><option value="1">1 tick/s</option><option value="2">2 ticks/s</option><option value="4" selected>4 ticks/s</option><option value="8">8 ticks/s</option></select></label>
+    <label>Camera <select id="camera"><option value="first">First person</option><option value="third" selected>Third person</option><option value="overhead">Overhead</option></select></label>
+    <label class="check"><input id="show-route" type="checkbox"> NPC route</label>
+    <label class="check"><input id="show-memory" type="checkbox"> NPC memory</label>
+    <button id="menu">World settings</button>
+    <a href="/" title="Open the existing 2D research viewer">2D research viewer</a>
+  </div>
+  <div class="help"><kbd>WASD</kbd> move <kbd>Shift</kbd> run <kbd>Mouse</kbd> look <kbd>E</kbd> interact <kbd>F1-F3</kbd> camera <kbd>Esc</kbd> release mouse</div>
+  <div id="interaction-prompt" class="interaction-prompt hidden" role="status" aria-live="polite"></div>
+  <div id="notice" role="status"></div>
+  <aside id="inspector" class="hidden"><button id="close-inspector" aria-label="Close inspector">×</button><h2>Forager</h2><div id="npc-info">Select an inhabitant to inspect.</div></aside>
+</div>
+<section id="start-screen" class="screen">
+  <div class="card">
+    <div class="eyebrow">A Genesis prototype</div>
+    <h1>Walk into a living world.</h1>
+    <p>Explore a seeded landscape and watch simulated foragers make their own choices.</p>
+    <div class="form-grid">
+      <label>World seed<input id="seed" type="text" inputmode="numeric" value="17" pattern="[0-9]+"></label>
+      <label>Forager population<input id="population" type="number" value="40" min="1" max="4096"></label>
+      <label>Inhabitant policy<select id="policy"><option value="navigate" selected>Local navigation</option><option value="memory">Spatial memory</option><option value="greedy">Greedy baseline</option></select></label>
+      <label>Population lifecycle<select id="lifecycle"><option value="0" selected>Stable foragers</option><option value="1">Births and aging (faster growth)</option></select></label>
+      <label>Simulation rate<select id="start-rate"><option value="1">1 tick/s</option><option value="2">2 ticks/s</option><option value="4" selected>4 ticks/s</option><option value="8">8 ticks/s</option></select></label>
+    </div>
+    <button id="start" class="primary">Enter the world</button>
+    <p id="start-error" class="error" role="alert"></p>
+    <details><summary>What this prototype simulates</summary><p>The Rust engine controls NPC positions and decisions on discrete ticks. You are an exploration controller: your movement does not participate in NPC decisions. Walking into an undiscovered chunk explicitly asks the engine to generate that terrain from the world seed. Camera movement and inspection are read-only.</p></details>
+  </div>
+</section>
+<div id="loading" class="screen hidden"><div class="loader-card">Loading world…<div class="meter"><i></i></div></div></div>
+</body>
+</html>

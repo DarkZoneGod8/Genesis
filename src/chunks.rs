@@ -77,6 +77,10 @@ impl World {
         1 + self.extra.len()
     }
 
+    pub fn contains_chunk(&self, coord: ChunkCoord) -> bool {
+        coord == ChunkCoord::ORIGIN || self.extra.contains_key(&coord)
+    }
+
     pub fn generated_area(&self) -> usize {
         self.chunk_count() * SIDE * SIDE
     }
