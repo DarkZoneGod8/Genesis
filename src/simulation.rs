@@ -167,20 +167,20 @@ impl Simulation {
 
     /// Called only after the game session validates reach and inventory space.
     pub fn take_berry(&mut self, position: Position) -> bool {
-        let (coord, x, y) = locate(position);
-        let rows = if coord == crate::chunks::ChunkCoord::ORIGIN {
-            &mut self.world.rows
-        } else if let Some(rows) = self.world.extra.get_mut(&coord) {
-            rows
-        } else {
-            return false;
-        };
-        let tile = &mut rows[y][x];
-        if !tile.terrain.passable() || tile.food == 0 {
+        self.world.passable_at(position)
+            && !self.world.plants.contains_key(&position)
+            && self.world.harvest(position, 1) == 1
+    }
+
+    pub fn sow(&mut self, at: Position, schedule: crate::agriculture::Schedule) -> bool {
+        self.world.climb.is_some() && self.world.sow(at, schedule)
+    }
+
+    pub fn pick_fruit(&mut self, at: Position, expected: u32) -> bool {
+        if expected == 0 || self.world.plants.get(&at).map(|p| p.fruit()) != Some(expected) {
             return false;
         }
-        tile.food -= 1;
-        true
+        self.world.harvest(at, expected) == expected
     }
 
     pub fn set_traversal(

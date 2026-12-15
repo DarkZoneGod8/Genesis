@@ -1,3 +1,4 @@
+import {berry,plantingSite,conditions,crop} from './agriculture.mjs';
 import {habitat,seedKey} from './ecology.mjs';
 import { workshop } from './workshop.mjs';
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
@@ -190,6 +191,7 @@ function onSnapshot(next, initialize = false) {
     surface = new TerrainSurface(next.side, next.seaLevel, verticalScale);
 
     bench.reset(surface);
+    resetCrops();
     clearGroup(resourceRoot);
     resources.clear();
     mapTiles.clear();
@@ -206,6 +208,7 @@ function onSnapshot(next, initialize = false) {
     makeChunkGeometry(chunk);
   }
   if (next.resources) buildResources(next.resources);
+  drawCrops(next.plots);
   for (const node of resources.values()) if (node.ready && node.ready<=next.tick) setReady(node,0);
   if (next.player && (initialize || next.player.seq >= inhabitant.seq)) status(next.player);
   if (selectedId !== null) {
@@ -349,6 +352,72 @@ const granite = new THREE.MeshStandardMaterial({color:'#d6d1c2',map:groundTextur
 const red = new THREE.MeshStandardMaterial({color:'#ff4834',emissive:'#861c11'});
 const twig = new THREE.MeshStandardMaterial({color:'#e4b47b'});
 
+let planting=null, cropMesh, lastPlots='';
+const up=new THREE.Vector3(0,1,0);
+const marker=new THREE.Mesh(new THREE.CylinderGeometry(.43,.43,.035,12),
+  new THREE.MeshBasicMaterial({transparent:true,opacity:.63,depthWrite:false}));
+marker.visible=false;
+scene.add(marker);
+const plantGeometry=new THREE.DodecahedronGeometry(1);
+const plantPaint=new THREE.MeshStandardMaterial({flatShading:true});
+function resetCrops() {
+  if (cropMesh) {scene.remove(cropMesh);cropMesh.dispose();}
+  lastPlots='';
+  cropMesh=null;
+  planting=null;
+  marker.visible=false;
+}
+
+// One instanced batch for every bed, leaf and berry. Only rebuild on transitions.
+function drawCrops(rows) {
+  if (!rows) return;
+  const key=JSON.stringify(rows);
+  if (lastPlots===key) return;
+  if (!rows.length) return resetCrops();
+  if (!cropMesh || cropMesh.instanceMatrix.count<rows.length*16) {
+    resetCrops();
+    cropMesh=new THREE.InstancedMesh(plantGeometry,plantPaint,Math.max(64,rows.length*32));
+    scene.add(cropMesh);
+  }
+  lastPlots=key;
+  let count=0;
+  const dummy=new THREE.Object3D();
+  for (const row of rows) {
+    const n=crop(row), {x,z,stage}=n;
+    const g=surface.sample(x,z,true);
+    if (!g) continue;
+    n.y=g.height;
+    resources.set(n.id,n);
+    function part(color,dx,h,dz,w,v,d,tilt=0,bed=false) {
+      dummy.position.set(x+dx,n.y+h,z+dz);
+      dummy.rotation.set(0,0,tilt);
+      if (bed) dummy.quaternion.setFromUnitVectors(up,new THREE.Vector3(-g.dx,1,-g.dz).normalize());
+      dummy.scale.set(w,v,d);
+      dummy.updateMatrix();
+      cropMesh.setMatrixAt(count,dummy.matrix);
+      cropMesh.setColorAt(count++,new THREE.Color(color));
+    }
+    part(stage==='wilting'||stage==='dead'?0xbd8754:0x653922,0,.035,0,.49,.12,.46,0,true);
+    if (stage==='seed') {part(0xffdb82,0,.17,0,.09,.06,.055);continue;}
+    const size=({sprout:.38,growing:.69,wilting:.57,dead:.46})[stage]??1;
+    const sick=stage==='dead'||stage==='wilting';
+    part(0x795126,0,.12+.22*size,0,.04,.26*size,.04);
+    for (const sign of [-1,1]) {
+      part(sick?0xc28a3a:sign>0?0x7db733:0x508530,sign*.16*size,.15+size*(sick?.08:.32),0,
+        size*.29,size*(sick?.055:.21),size*.31,sign*(sick?-.95:.46));
+    }
+    const berries=stage==='flowering'?3:n.fruit;
+    for(let i=0;i<berries;i++) {
+      const a=i*2*Math.PI/berries;
+      part(stage==='flowering'?0xffefaf:0xff3523,.21*Math.cos(a),.69,.19*Math.sin(a),.085,.095,.085);
+    }
+  }
+  cropMesh.count=count;
+  cropMesh.instanceMatrix.needsUpdate=true;
+  if (cropMesh.instanceColor) cropMesh.instanceColor.needsUpdate=true;
+  cropMesh.computeBoundingSphere();
+}
+
 function buildResources(nodes) {
   const batches = new Map();
   const dummy = new THREE.Object3D();
@@ -439,15 +508,17 @@ async function syncPlayer(now) {
     if (!response.ok) throw Error(result.error);
     if (result.tick >= snapshot.tick) status(result.player);
     else inhabitant.seq = result.player.seq;
+    if (result.tick>=snapshot.tick) drawCrops(result.plots);
     if (result.pieces) bench.refreshWorld(result,surface);
     body = {...result.player.body};
     for (const step of pendingSteps) stepPlayer(body,step,surface,maxClimb);
     if (result.message) {
       showNotice(result.message,1600);
       const node = resources.get(action);
-      if (node && (result.message.startsWith('+') || result.message.startsWith('Foragers'))) {
+      if (node?.kind==='crop' && result.message.startsWith('+')) gatherUntil=performance.now()+240;
+      if (node && node.kind!=='crop' && (result.message.startsWith('+') || result.message.startsWith('Foragers'))) {
         if (result.message.startsWith('+')) gatherUntil = performance.now()+240;
-        setReady(node,node.kind==='berries'?result.tick+60:Infinity);
+        setReady(node,node.kind==='berries'?result.tick+berry.wildRepeat:Infinity);
       }
     }
   } catch (error) {
@@ -461,7 +532,7 @@ async function syncPlayer(now) {
 }
 
 function nearbyInteraction() {
-  let target = null;
+  let target = null, aimedFruit=null;
   for (const [id,actor] of actors) {
     const distance = actor.position.distanceTo(player.position);
     if (distance <= 3.5 && (!target || distance<target.distance)) target = {kind:'npc',id,distance};
@@ -475,20 +546,45 @@ function nearbyInteraction() {
     const node = resources.get(x+','+z);
     if (!node || node.ready) continue;
     const distance = Math.hypot(node.x-body.x,node.z-body.z,node.y-body.y);
-    if (distance <= 2.6 && (!target || distance<target.distance)) target = {...node,distance};
+    if (distance<=2.6 && (node.kind==='berries' || node.fruit)) {
+      const offAxis=Math.hypot(node.x-body.x-1.65*Math.sin(playerYaw),node.z-body.z-1.65*Math.cos(playerYaw));
+      if (offAxis<.79 && (!aimedFruit || offAxis<aimedFruit.offAxis)) aimedFruit={...node,distance,offAxis};
+    }
+    const passive=n=>n.kind==='crop' && !n.fruit;
+    if (distance<=2.6 && (!target || (passive(target) && !passive(node)) ||
+        (passive(target)===passive(node) && distance<target.distance))) target={...node,distance};
     }
   }
-  return target;
+  return aimedFruit??target;
 }
 
 function updateInteractionPrompt() {
   const prompt = $('interaction-prompt');
   const plan = playerReady && inhabitant.alive && bench.frame(surface,body,playerYaw,resources,snapshot.agents);
+  marker.visible=false;
+  planting=null;
   if (plan) {prompt.classList.remove('hidden');prompt.textContent=plan;return;}
   const target = playerReady && inhabitant.alive && nearbyInteraction();
+  if (playerReady && inhabitant.alive && inhabitant.slots[inhabitant.selected]?.kind==='berrySeed') {
+    const x=Math.floor(body.x+1.65*Math.sin(playerYaw)), z=Math.floor(body.z+1.65*Math.cos(playerYaw));
+    const g=surface.sample(x+.5,z+.5,true);
+    planting={type:'sow',x,z};
+    const site=plantingSite(surface,resources,body,planting);
+    if (g) {
+      marker.visible=true;
+      marker.position.set(x+.5,g.height+.075,z+.5);
+      marker.quaternion.setFromUnitVectors(up,new THREE.Vector3(-g.dx,1,-g.dz).normalize());
+      marker.material.color.set(site.error?'#ff6554':site.yield?'#b3ff86':'#ffc65c');
+    }
+    prompt.classList.remove('hidden');
+    prompt.textContent=(site.error||'R · Plant · '+site.label)+((target?.fruit || target?.kind==='berries')?' · E harvest':'');
+    return;
+  }
   prompt.classList.toggle('hidden',!target);
   if (!target) return;
-  if (target.drop) prompt.textContent='E · Recover '+target.qty+' '+target.kind;
+  if (target.kind==='crop') prompt.textContent=target.fruit?'E · Harvest '+target.fruit+' berries and seed':
+    'Berry bush · '+({seed:'Seed sown',sprout:'Sprouting',growing:'Growing',flowering:'Flowering',mature:'Regrowing',wilting:'Wilting',dead:'Withered'}[target.stage]);
+  else if (target.drop) prompt.textContent='E · Recover '+target.qty+' '+target.kind;
   else if (target.kind==='npc') prompt.textContent='E · Inspect forager';
   else if (target.kind==='wood') prompt.textContent='E · Chop tree · Axe';
   else if (target.kind==='rock') prompt.textContent='E · Mine rock · Pickaxe';
@@ -537,9 +633,10 @@ function updateExplorationReadout(now) {
   lastReadout = now;
   if ($('show-debug').checked) {
     const ground = surface.sample(body.x, body.z);
+    const soil=conditions(surface,planting?.x??Math.floor(body.x),planting?.z??Math.floor(body.z));
     $('debug-info').textContent = `X ${body.x.toFixed(1)}  Z ${body.z.toFixed(1)}  Alt ${body.y.toFixed(1)}
 ${TERRAIN[ground.terrain]} · ${slopeDegrees(ground).toFixed(1)}°  |  Seed ${snapshot.seed}
-${fps} FPS  |  ${snapshot.chunkCount} chunks`;
+${fps} FPS  |  ${snapshot.chunkCount} chunks` + (soil ? "\nMoisture "+soil.moisture+" · fertility "+soil.fertility+" · yield "+soil.yield : "");
   }
   if (!$('show-map').checked) return;
   const canvas = $('minimap'), ctx = canvas.getContext('2d');
@@ -727,6 +824,7 @@ document.addEventListener('keydown', (event) => {
   if (!playerReady || !inhabitant.alive) return;
   if (bench.key(event)) {if (event.code==='Tab'||event.code==='KeyB') keys.clear(); return;}
   keys.add(event.code);
+  if (event.code==='KeyR' && !event.repeat && planting) queuedAction=planting;
   if (event.code === 'KeyX' && !event.repeat) queuedAction = {type:'drop',from:inhabitant.selected,qty:1};
   if (event.code === 'KeyF' && !event.repeat) queuedAction = 'eat';
   if (event.code === 'Space' || event.code === 'KeyJ') {

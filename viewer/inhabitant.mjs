@@ -1,3 +1,4 @@
+import {sow,harvest,crop} from './agriculture.mjs';
 import {abundance, seedKey, resourceAt} from './ecology.mjs';
 import {items, recipes, counts, exchange, transfer, equipped} from './items.mjs';
 import {placement, reconnect, components, blockedTiles, walkSurface} from './building.mjs';
@@ -23,6 +24,7 @@ export class Game {
     if (!Object.hasOwn(abundance,this.mode)) throw Error('Invalid abundance');
     this.seed=seedKey(world.seed);
     this.agents=world.agents;
+    this.plots=new Map();
     this.nodes = new Map();
     this.tick = world.tick;
     this.add(world);
@@ -76,6 +78,18 @@ export class Game {
     return added;
   }
 
+  syncPlots(rows) {
+    for (const row of rows??[]) {
+      const plant=crop(row);
+      this.nodes.set(plant.id,plant);
+      this.plots.set(plant.id,plant);
+    }
+  }
+
+  plotRows() {
+    return Array.from(this.plots.values(),n=>[n.x-.5,n.z-.5,n.stage,n.fruit]);
+  }
+
   advance(tick) {
     const p = this.player;
     p.hunger = Math.max(0,p.hunger - (Math.floor(tick/4)-Math.floor(this.tick/4)));
@@ -84,7 +98,7 @@ export class Game {
   }
 
   visible() {
-    return [...this.nodes.values()].filter(node => node.ready !== Infinity);
+    return [...this.nodes.values()].filter(node => node.kind!=='crop' && node.ready !== Infinity);
   }
 
   async act(input, command) {
@@ -146,6 +160,12 @@ export class Game {
   async manage(action,command) {
     const p = this.player;
     const {type,from,qty,kind} = action;
+    if (type==='sow') {
+      const message=await sow(p,this.surface,this.nodes,action,command);
+      const plant=this.nodes.get(action.x+','+action.z);
+      if (plant?.kind==='crop') this.plots.set(plant.id,plant);
+      return message;
+    }
     if (type==='move') return transfer(p,action);
     if (type==='select') {
       if (!Number.isInteger(from) || from<0 || from>=p.hotbar) return 'Invalid slot';
@@ -222,6 +242,7 @@ export class Game {
     if (!node || node.ready>this.tick) return 'Already gathered';
     if (!this.near(node,2.6)) return 'Move closer';
     const {x,z,kind}=node;
+    if (kind==='berries' || kind==='crop') return harvest(p,node,this.tick,command);
     const tool=equipped(p);
     if (kind==='wood' && tool!=='axe') return 'Equip a stone axe';
     if (kind==='rock' && tool!=='pick') return 'Equip a pickaxe';
@@ -230,11 +251,7 @@ export class Game {
     const draft={...p};
     const error=exchange(draft,{},{[item]:qty});
     if (error) return error;
-    if (kind==='berries') {
-      const result=JSON.parse(await command('berry '+Math.floor(x)+' '+Math.floor(z)));
-      node.ready=this.tick+60;
-      if (!result.taken) return 'Foragers have picked these berries';
-    } else node.ready=Infinity;
+    node.ready=Infinity;
     p.slots=draft.slots;
     return '+'+qty+' '+item;
   }

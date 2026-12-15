@@ -45,7 +45,7 @@ function command(value, settings) {
     if (typeof value === 'object') {
       if (!game) throw Error('Start a new world');
       const message = await game.act(value, bridge);
-      return JSON.stringify({ player: game.player, message, tick: game.tick, ...(value.action ? {drops:game.drops,pieces:game.pieces} : {}) });
+      return JSON.stringify({ player: game.player, message, tick: game.tick, ...(value.action ? {plots:game.plotRows(),drops:game.drops,pieces:game.pieces} : {}) });
     }
     if (settings && (![settings.verticalScale,settings.climbAngle,settings.capacity].every(Number.isInteger)
       || settings.verticalScale<5 || settings.verticalScale>200 || settings.climbAngle<15
@@ -66,6 +66,7 @@ function command(value, settings) {
       world.agents=JSON.parse(await bridge('snapshot')).agents;
     }
     game.add(world);
+    game.syncPlots(world.plots);
     game.advance(world.tick);
     world.player = game.player;
     if (world.chunks.length) world.resources = game.visible();
@@ -77,6 +78,7 @@ function command(value, settings) {
 
 const assets = new Map([
   ['/ecology.mjs',['ecology.mjs','text/javascript']],
+  ['/agriculture.mjs',['agriculture.mjs','text/javascript']],
   ['/items.mjs',['items.mjs','text/javascript']],
   ['/building.mjs',['building.mjs','text/javascript']],
   ['/workshop.mjs',['workshop.mjs','text/javascript']],

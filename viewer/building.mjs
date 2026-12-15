@@ -180,10 +180,10 @@ export function placement(surface,pieces,player,request,nodes,agents) {
   for (let x=Math.floor(piece.x)-2;x<=Math.floor(piece.x)+2;x++) {
     for (let z=Math.floor(piece.z)-2;z<=Math.floor(piece.z)+2;z++) {
       const node=nodes.get(x+','+z);
-      if (!node || node.ready===Infinity || !['wood','rock'].includes(node.kind)) continue;
+      if (!node || node.ready===Infinity || node.stage==='dead' || !['wood','rock','crop'].includes(node.kind)) continue;
       const ground=surface.sample(node.x,node.z,true).height;
-      if (piece.collision.some(b=>inside(b,node.x,node.z,.13) &&
-          b.y<ground+(node.kind==='rock'?1:4))) return fail('Clear the site first');
+      if (piece.collision.some(b=>inside(b,node.x,node.z,node.kind==='crop'?.46:.13) &&
+          (node.kind==='crop' || b.y<ground+(node.kind==='rock'?1:4)))) return fail('Clear the site first');
     }
   }
   const occupied=new Set(blockedTiles([piece]));

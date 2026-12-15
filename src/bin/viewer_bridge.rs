@@ -263,6 +263,13 @@ fn snapshot(
         }
         write!(out, "}}")?;
     }
+    write!(out, "],\"plots\":[")?;
+    for (i, (at, p)) in world.plants().enumerate() {
+        if i > 0 {
+            write!(out, ",")?;
+        }
+        write!(out, "[{},{},\"{}\",{}]", at.x, at.y, p.stage(), p.fruit())?;
+    }
     writeln!(out, "]}}")
 }
 
@@ -298,6 +305,31 @@ fn serve(input: impl BufRead, mut output: impl Write) -> io::Result<Simulation> 
                 continue;
             }
             "snapshot" => {}
+            action if action.starts_with("sow ") || action.starts_with("pick ") => {
+                let fields: Vec<_> = action.split_whitespace().collect();
+                let ok = (|| {
+                    let at = genesis::agent::Position {
+                        x: fields.get(1)?.parse().ok()?,
+                        y: fields.get(2)?.parse().ok()?,
+                    };
+                    Some(match fields.as_slice() {
+                        ["sow", _, _, first, repeat, count] => sim.sow(
+                            at,
+                            genesis::agriculture::Schedule {
+                                first: first.parse().ok()?,
+                                repeat: repeat.parse().ok()?,
+                                yield_count: count.parse().ok()?,
+                            },
+                        ),
+                        ["pick", _, _, n] => sim.pick_fruit(at, n.parse().ok()?),
+                        _ => false,
+                    })
+                })()
+                .unwrap_or(false);
+                writeln!(output, "{}", ok)?;
+                output.flush()?;
+                continue;
+            }
             pick if pick.starts_with("berry ") => {
                 let mut values = pick[6..].split_whitespace();
                 let taken = match (values.next(), values.next(), values.next()) {

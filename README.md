@@ -1,5 +1,11 @@
 # Genesis
 
+## G4 · Agriculture and experimentation
+
+Run `launch_game.bat` and open [Genesis](http://127.0.0.1:18767/game). Try **seed 8 with normal geography**. Gather red berries with **E**, select the seed's numbered hotbar slot and aim at open soil. Press **R** to plant, leave a tile between bushes and watch for flowers and red fruit. **E** harvests a ripe bush and **F** eats a berry. Foragers can get there first.
+
+See the [G4 garden walkthrough, balance measurements and validation](research/G4.md) for a tested starting plot, growth times and limitations. Earlier milestone notes describe their original settings.
+
 Genesis is a headless Rust simulator for studying how local decisions and resource geography shape collective behavior. M1.2 runs a deterministic resource survival model on a seeded 64 × 64 grid.
 
 ## Run locally

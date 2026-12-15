@@ -18,7 +18,7 @@ try {
   assert.equal(page?.status, 200, 'viewer serves its page');
   const gamePage = await fetch(`${origin}/game`);
   assert.equal(gamePage.status, 200, 'game page is served');
-  assert.match(await gamePage.text(), /Tools, construction and exploration/);
+  assert.match(await gamePage.text(), /Agriculture and experimentation/);
   const gameModule = await fetch(`${origin}/player.js`);
   assert.equal(gameModule.status, 200, '3D client module is served');
   const controlsModule = await fetch(`${origin}/player-controls.mjs`);
@@ -108,6 +108,44 @@ try {
   const npc = (await post('/select?id=0')).agents.find(a=>a.id===0);
   assert.ok(Number.isFinite(npc.food) && Number.isFinite(npc.vision));
   console.log(`viewer HTTP smoke passed: status=${page.status}, game=${gamePage.status}, explicit-discovery=${discovered.chunkCount}, memory=${agent.memory.length}, tick=${inspected.tick}`);
+  const farm = await post('/restart?seed=8&terrain=1&terrain_version=3&continental_scale=192&moisture_scale=56&terrain_roughness=700&sea_level=4900&population=40&initial_food=20&vision=5&metabolism=1&harvest=3&regeneration=1&memory_capacity=512&planning_depth=32&planning_expansions=1024&capacity=24&radius=2&chunk_budget=32&verticalScale=96&climbAngle=43&expandable=1&policy=navigate');
+  assert.equal(farm.player.body.x,58.5);
+  const farmPlay=(seq,action)=>post('/play',{id:farm.player.id,seq,action,steps:[]});
+  const starter=await farmPlay(1,berry.id);
+  assert.equal(starter.player.items.berrySeed,1);
+  assert.equal(farm.resources.filter(n=>n.kind==='berries').length,60);
+  await farmPlay(2,{type:'select',from:1});
+  const sow={type:'sow',x:60,z:35};
+  const invalid=await farmPlay(3,{...sow,x:80});
+  assert.equal(invalid.player.items.berrySeed,1);
+  const planted=await farmPlay(4,sow);
+  assert.equal(planted.player.items.berrySeed,0,planted.message);
+  assert.deepEqual(planted.plots,[[60,35,'seed',0]]);
+  let seq=5;
+  const stages=[];
+  const start=performance.now();
+  for (let tick=1;tick<=540;tick++) {
+    const next=await post('/game-tick');
+    const stage=next.plots[0][2];
+    if (stage!==stages.at(-1)?.[1]) stages.push([tick,stage]);
+    if (tick===50) assert.equal((await post('/prefetch')).chunks.length,1);
+    if (tick===100) await farmPlay(seq++,'eat');
+    if ([220,380,540].includes(tick)) {
+      const field=await (await fetch(origin+'/snapshot')).json();
+      const harvest=await farmPlay(seq++,'60,35');
+      assert.equal(harvest.player.items.berrySeed,(tick-220)/160+1);
+      assert.equal(harvest.player.items.berries,2);
+      assert.equal(harvest.plots[0][3],0);
+      assert.equal((await (await fetch(origin+'/snapshot')).json()).environmental,field.environmental-2);
+      const repeat=await farmPlay(seq++,'60,35');
+      assert.deepEqual(harvest.player.items,repeat.player.items);
+      await farmPlay(seq++,'eat');
+      const meal=await farmPlay(seq++,'eat');
+      assert.ok(meal.player.alive);
+    }
+  }
+  assert.deepEqual(stages,[[1,'seed'],[27,'sprout'],[73,'growing'],[165,'flowering'],[220,'ripe'],[221,'mature'],[380,'ripe'],[381,'mature'],[540,'ripe']]);
+  console.log(stages,'ms',performance.now()-start);
 } finally {
   server.kill();
 }

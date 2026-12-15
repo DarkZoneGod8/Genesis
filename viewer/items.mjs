@@ -1,4 +1,5 @@
 export const items = {
+  berrySeed: {name:'◆ Berry seed',color:'#f5cc68',limit:20},
   berries: {name:'Berries', color:'#e88675', limit:12},
   wood: {name:'Wood', color:'#dba674', limit:20},
   branches: {name:'Branches', color:'#b7c987', limit:16},

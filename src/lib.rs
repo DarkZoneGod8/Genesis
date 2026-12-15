@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod agriculture;
 pub mod chunks;
 pub mod cognition;
 mod config;
@@ -52,6 +53,7 @@ pub const MAX_CAPACITY: u32 = 20;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct World {
+    plants: std::collections::BTreeMap<agent::Position, agriculture::Plant>,
     rows: Vec<Vec<Tile>>,
     pub(crate) climb: Option<u32>,
     pub(crate) obstacles: std::collections::BTreeSet<agent::Position>,
@@ -80,6 +82,7 @@ impl World {
             .collect();
         Self {
             rows,
+            plants: Default::default(),
             climb: None,
             obstacles: Default::default(),
             extra: Default::default(),
@@ -135,6 +138,11 @@ impl World {
         };
         let tile = &mut rows[y][x];
         let amount = tile.food.min(limit);
+        if let Some(p) = self.plants.get_mut(&position) {
+            let picked = p.fruit.min(amount);
+            p.fruit -= picked;
+            tile.capacity -= picked;
+        }
         tile.food -= amount;
         amount
     }
@@ -158,7 +166,7 @@ impl World {
                 regenerated += u64::from(amount);
             }
         }
-        regenerated
+        regenerated + self.grow()
     }
 
     pub fn total_food(&self) -> u64 {

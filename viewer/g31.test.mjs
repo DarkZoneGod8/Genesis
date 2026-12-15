@@ -116,9 +116,9 @@ test('signed chunk order, environmental clustering and nested abundance',async()
   });
   await gather();
   game.add({side,chunks:regions});
-  game.advance(59);
+  game.advance(239);
   assert.equal(await gather(),'Already gathered');
-  game.advance(60);
+  game.advance(240);
   assert.match(await gather(),/^\+1/);
   assert.equal(withdrawals,2);
 });

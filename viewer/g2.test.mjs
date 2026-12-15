@@ -9,7 +9,7 @@ function flatWorld() {
     corners:Array(65*65).fill(6000) };
   return { side:64, seaLevel:5000, seed:'17', tick:0, agents:[{x:32,y:32}], chunks:[chunk] };
 }
-const settings = {verticalScale:96,climbAngle:43,capacity:2};
+const settings = {verticalScale:96,climbAngle:43,capacity:3};
 
 test('combined diagonal sprint jump in all perspectives', async () => {
   for (const mode of ['first','third','overhead']) {
