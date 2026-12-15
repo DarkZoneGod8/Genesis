@@ -6,3 +6,54 @@ export function movementVector(forward, sideways, yaw) {
     z: Math.cos(yaw) * forward + Math.sin(yaw) * sideways,
   };
 }
+
+export const PHYSICS_STEP = 1 / 120;
+const GRAVITY = 22;
+const JUMP_SPEED = 6.8;
+
+export function stepPlayer(body, input, surface, maxClimb, onMissing) {
+  const dt = PHYSICS_STEP;
+  const from = surface.sample(body.x, body.z);
+  if (!from?.passable) return;
+  if (input.jump && body.grounded && Math.hypot(from.dx, from.dz) <= maxClimb) {
+    body.vy = JUMP_SPEED;
+    body.grounded = false;
+  }
+
+  // Steep faces support impacts, then slide the controller toward lower ground.
+  const grade = Math.hypot(from.dx, from.dz);
+  const slide = body.grounded && grade > maxClimb ? 3 / grade : 0;
+  const dx = (input.vx - from.dx * slide) * dt;
+  const dz = (input.vz - from.dz * slide) * dt;
+  let ground = from;
+  function move(x, z) {
+    const next = surface.sample(x, z);
+    if (!next) { onMissing?.(x, z); return false; }
+    if (!next.passable) return false;
+    const steep = Math.hypot(next.dx, next.dz) > maxClimb;
+    const climbs = next.height > ground.height + 1e-6;
+    if ((steep && climbs && (body.grounded || body.y <= next.height)) ||
+      (!body.grounded && next.height > body.y && body.vy <= 0)) return false;
+    body.x = x;
+    body.z = z;
+    ground = next;
+    return true;
+  }
+
+  if ((dx || dz) && !move(body.x + dx, body.z + dz) && dx && dz) {
+    move(body.x + dx, body.z);
+    move(body.x, body.z + dz);
+  }
+  if (body.grounded && (Math.hypot(ground.dx, ground.dz) <= maxClimb || ground.height >= body.y)) {
+    body.y = ground.height;
+    return;
+  }
+  body.grounded = false;
+  body.vy -= GRAVITY * dt;
+  body.y += body.vy * dt;
+  if (body.y <= ground.height) {
+    body.y = ground.height;
+    body.vy = 0;
+    body.grounded = true;
+  }
+}

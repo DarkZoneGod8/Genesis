@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Genesis — World Explorer</title>
+<title>Genesis - World Explorer</title>
 <link rel="stylesheet" href="/player.css">
 <script type="module" src="/player.js"></script>
 </head>
@@ -12,6 +12,8 @@
 <div id="hud" class="hidden">
   <div class="brand"><b>GENESIS</b><span>WORLD EXPLORER</span></div>
   <div id="stats" class="stats"></div>
+  <div id="debug-info" class="hidden"></div>
+  <canvas id="minimap" width="164" height="164" aria-label="North-up elevation map of discovered terrain" class="hidden"></canvas>
   <div class="toolbar">
     <button id="pause">Pause</button>
     <button id="step">Single tick</button>
@@ -19,19 +21,22 @@
     <label>Camera <select id="camera"><option value="first">First person</option><option value="third" selected>Third person</option><option value="overhead">Overhead</option></select></label>
     <label class="check"><input id="show-route" type="checkbox"> NPC route</label>
     <label class="check"><input id="show-memory" type="checkbox"> NPC memory</label>
+    <label class="check"><input id="show-debug" type="checkbox"> Readout</label>
+    <label class="check"><input id="show-map" type="checkbox"> Map</label>
     <button id="menu">World settings</button>
     <a href="/" title="Open the existing 2D research viewer">2D research viewer</a>
   </div>
-  <div class="help"><kbd>WASD</kbd> move <kbd>Shift</kbd> run <kbd>Mouse</kbd> look <kbd>E</kbd> interact <kbd>F1-F3</kbd> camera <kbd>Esc</kbd> release mouse</div>
+  <div class="help"><kbd>WASD</kbd> move <kbd>Shift</kbd> run <kbd>Space</kbd> jump <kbd>Mouse</kbd> look <kbd>E</kbd> interact <kbd>F1-F3</kbd> camera <kbd>Esc</kbd> release mouse</div>
   <div id="interaction-prompt" class="interaction-prompt hidden" role="status" aria-live="polite"></div>
   <div id="notice" role="status"></div>
-  <aside id="inspector" class="hidden"><button id="close-inspector" aria-label="Close inspector">×</button><h2>Forager</h2><div id="npc-info">Select an inhabitant to inspect.</div></aside>
+  <aside id="inspector" class="hidden"><button id="close-inspector" aria-label="Close inspector">x</button><h2>Forager</h2><div id="npc-info">Select an inhabitant to inspect.</div></aside>
 </div>
 <section id="start-screen" class="screen">
   <div class="card">
     <div class="eyebrow">A Genesis prototype</div>
     <h1>Walk into a living world.</h1>
     <p>Explore a seeded landscape and watch simulated foragers make their own choices.</p>
+    <div class="presets"><button id="normal">Default geography</button><button id="mountain">Load mountain demo</button></div>
     <div class="form-grid">
       <label>World seed<input id="seed" type="text" inputmode="numeric" value="17" pattern="[0-9]+"></label>
       <label>Forager population<input id="population" type="number" value="40" min="1" max="4096"></label>
@@ -39,11 +44,22 @@
       <label>Population lifecycle<select id="lifecycle"><option value="0" selected>Stable foragers</option><option value="1">Births and aging (faster growth)</option></select></label>
       <label>Simulation rate<select id="start-rate"><option value="1">1 tick/s</option><option value="2">2 ticks/s</option><option value="4" selected>4 ticks/s</option><option value="8">8 ticks/s</option></select></label>
     </div>
+    <details id="geography"><summary>Geography and movement</summary>
+      <div class="form-grid">
+        <label>Terrain generator<select id="terrainVersion"><option value="3">G1.1 mountains and valleys</option><option value="2">M2.4 normalized</option><option value="1">M2.3 legacy</option></select></label>
+        <label>Continental scale (tiles)<input id="continentalScale" type="number" min="64" max="8192"></label>
+        <label>Sea level (0-10,000 scale)<input id="seaLevel" type="number" min="1000" max="9000"></label>
+        <label>Moisture scale (tiles)<input id="moistureScale" type="number" min="32" max="8192"></label>
+        <label>Terrain roughness<input id="roughness" type="number" min="0" max="2000"></label>
+        <label>Vertical scale (world units)<input id="verticalScale" type="number" min="5" max="200"></label>
+        <label>Climb limit (degrees)<input id="climbAngle" type="number" min="15" max="65"></label>
+      </div>
+    </details>
     <button id="start" class="primary">Enter the world</button>
     <p id="start-error" class="error" role="alert"></p>
     <details><summary>What this prototype simulates</summary><p>The Rust engine controls NPC positions and decisions on discrete ticks. You are an exploration controller: your movement does not participate in NPC decisions. Walking into an undiscovered chunk explicitly asks the engine to generate that terrain from the world seed. Camera movement and inspection are read-only.</p></details>
   </div>
 </section>
-<div id="loading" class="screen hidden"><div class="loader-card">Loading world…<div class="meter"><i></i></div></div></div>
+<div id="loading" class="screen hidden"><div class="loader-card">Loading world.<div class="meter"><i></i></div></div></div>
 </body>
 </html>

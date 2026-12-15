@@ -35,6 +35,8 @@ const assets = new Map([
   ['/player.html', ['player.html', 'text/html']],
   ['/player.js', ['player.js', 'text/javascript']],
   ['/player-controls.mjs', ['player-controls.mjs', 'text/javascript']],
+  ['/terrain-surface.mjs', ['terrain-surface.mjs', 'text/javascript']],
+  ['/geography.mjs', ['geography.mjs', 'text/javascript']],
   ['/player.css', ['player.css', 'text/css']],
   ['/viewer.js', ['viewer.js', 'text/javascript']],
   ['/viewer.css', ['viewer.css', 'text/css']],

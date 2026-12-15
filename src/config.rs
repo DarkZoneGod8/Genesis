@@ -134,16 +134,23 @@ impl Config {
         if self.terrain && self.landscape != Landscape::Random {
             return Err("terrain=1 currently requires landscape=random; legacy landscapes rearrange resources rather than geography".into());
         }
+        let (continental_min, moisture_min) = if self.terrain_version == 3 {
+            (64, 32)
+        } else {
+            (128, 128)
+        };
         if !(1000..=9000).contains(&self.sea_level)
-            || !(128..=8192).contains(&self.continental_scale)
+            || !(continental_min..=8192).contains(&self.continental_scale)
             || self.terrain_roughness > 2000
-            || !(128..=8192).contains(&self.moisture_scale)
+            || !(moisture_min..=8192).contains(&self.moisture_scale)
             || !(100..=2000).contains(&self.fertility_multiplier)
         {
-            return Err("terrain settings out of range: sea_level 1000..9000, scales 128..8192, roughness 0..2000, fertility_multiplier 100..2000".into());
+            return Err(format!(
+                "terrain settings out of range: sea_level 1000..9000, continental_scale {continental_min}..8192, moisture_scale {moisture_min}..8192, roughness 0..2000, fertility_multiplier 100..2000"
+            ));
         }
-        if !(1..=2).contains(&self.terrain_version) {
-            return Err("terrain_version must be 1 or 2".into());
+        if !(1..=3).contains(&self.terrain_version) {
+            return Err("terrain_version must be 1, 2 or 3".into());
         }
         if self.memory_capacity > 16_384
             || self.planning_depth > 256
@@ -259,7 +266,7 @@ mod tests {
             "terrain=1 landscape=central",
             "terrain=1 sea_level=9999",
             "terrain=1 continental_scale=1",
-            "terrain_version=3",
+            "terrain_version=4",
             "policy=omniscient",
             "memory_capacity=16385",
             "chunk_budget=257",

@@ -6,7 +6,7 @@ mod demography;
 pub mod landscape;
 pub mod research;
 pub mod simulation;
-mod terrain;
+pub mod terrain;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tile {

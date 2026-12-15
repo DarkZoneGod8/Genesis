@@ -77,6 +77,17 @@ fn snapshot(
                 }
                 write!(out, "\"{name}\":[{}]", values.join(","))?;
             }
+            if sim.config().terrain {
+                let corners = genesis::terrain::mesh_elevations(coord, rows, sim.config());
+                write!(out, ",\"corners\":[")?;
+                for (i, height) in corners.iter().enumerate() {
+                    if i > 0 {
+                        write!(out, ",")?;
+                    }
+                    write!(out, "{height}")?;
+                }
+                write!(out, "]")?;
+            }
             write!(out, "}}")?;
         }
     }

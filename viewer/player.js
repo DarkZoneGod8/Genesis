@@ -1,5 +1,8 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
-import { movementVector } from './player-controls.mjs';
+import { movementVector, PHYSICS_STEP, stepPlayer } from './player-controls.mjs';
+import { cameraPose, slopeDegrees, TerrainSurface, tileTriangles } from './terrain-surface.mjs';
+
+import { DEFAULT_GEOGRAPHY, MOUNTAIN_DEMO, MOUNTAIN_SPAWN, geographyParams } from './geography.mjs';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('world');
@@ -29,8 +32,9 @@ const worldRoot = new THREE.Group(); scene.add(worldRoot);
 const npcRoot = new THREE.Group(); scene.add(npcRoot);
 const decoRoot = new THREE.Group(); scene.add(decoRoot);
 const routeRoot = new THREE.Group(); scene.add(routeRoot);
-const worldChunks = new Map();
-const tiles = new Map();
+const waterMaterial = new THREE.MeshStandardMaterial({ color: '#4c818b', roughness: 0.34, map: null });
+const mapTiles = new Map();
+let surface;
 const actors = new Map();
 const treeTargets = [];
 const keys = new Set();
@@ -44,7 +48,8 @@ let snapshot = null, playerReady = false, running = true, busy = false;
 let selectedId = null, selectedDetails = null, playerYaw = 0, playerPitch = -0.08;
 let cameraMode = 'third', rate = 4, lastTickAt = 0, lastFrameAt = performance.now(), frameCount = 0;
 let fps = 0, explorePending = false, noticeTimer, lastChunkCount = 0;
-const TILE_HEIGHT = 5.2;
+let verticalScale, maxClimb;
+let body, physicsTime = 0, jumpQueued = false, worldEpoch = 0, lastReadout = 0;
 const TERRAIN = ['deep water', 'shore', 'grassland', 'forest', 'dryland', 'hills', 'mountains'];
 const COLORS = ['#315a68', '#55919a', '#8c9e61', '#536f4c', '#c2a66e', '#77795b', '#77766f'];
 
@@ -64,6 +69,7 @@ function pixelTexture() {
   texture.needsUpdate = true; return texture;
 }
 const groundTexture = pixelTexture();
+waterMaterial.map = groundTexture;
 const groundMaterials = COLORS.map((color, index) => new THREE.MeshStandardMaterial({
   color, map: groundTexture, roughness: index < 2 ? 0.39 : 1, flatShading: true,
   metalness: 0, side: THREE.DoubleSide,
@@ -85,23 +91,7 @@ const humanLegGeometry = new THREE.CylinderGeometry(0.07, 0.08, 0.37, 5);
 const actorPickGeometry = new THREE.SphereGeometry(0.42, 8, 6);
 const actorPickMaterial = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, colorWrite: false, depthWrite: false });
 
-function key(x, z) { return `${x},${z}`; }
-function tileAt(x, z) { return tiles.get(key(Math.floor(x), Math.floor(z))); }
-function elevation(value) { return value * TILE_HEIGHT / 10000; }
-function cornerHeight(x, z) {
-  let total = 0, count = 0;
-  for (const [dx, dz] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) {
-    const tile = tiles.get(key(x + dx, z + dz)); if (!tile) continue;
-    total += tile.terrain < 2 ? elevation(snapshot?.seaLevel ?? 5000) : elevation(tile.elevation); count++;
-  }
-  return count ? total / count : 0;
-}
-function heightAt(x, z) {
-  const tx = Math.floor(x), tz = Math.floor(z), fx = x - tx, fz = z - tz;
-  const north = THREE.MathUtils.lerp(cornerHeight(tx, tz), cornerHeight(tx + 1, tz), fx);
-  const south = THREE.MathUtils.lerp(cornerHeight(tx, tz + 1), cornerHeight(tx + 1, tz + 1), fx);
-  return THREE.MathUtils.lerp(north, south, fz);
-}
+function heightAt(x, z) { return surface.sample(x, z)?.height ?? 0; }
 function showNotice(text, duration = 3200) {
   const node = $('notice'); node.textContent = text; node.classList.add('on');
   clearTimeout(noticeTimer); noticeTimer = setTimeout(() => node.classList.remove('on'), duration);
@@ -113,30 +103,35 @@ function hash(x, z, seed) {
 }
 function makeChunkGeometry(chunk) {
   const buckets = Array.from({ length: 7 }, () => ({ p: [], uv: [], idx: [] }));
-  const trees = [], shrubs = [];
+  const trees = [], shrubs = [], water = { p: [], uv: [], idx: [] };
   const side = snapshot.side, ox = chunk.x * side, oz = chunk.y * side;
+  const width = side + 1, { heights } = surface.chunks.get(`${chunk.x},${chunk.y}`);
   for (let z = 0; z < side; z++) for (let x = 0; x < side; x++) {
     const i = z * side + x, type = chunk.terrain[i], bucket = buckets[type];
     const wx = ox + x, wz = oz + z;
-    const hs = [cornerHeight(wx, wz), cornerHeight(wx + 1, wz), cornerHeight(wx + 1, wz + 1), cornerHeight(wx, wz + 1)];
-    const base = bucket.p.length / 3;
-    const y = type < 2 ? elevation(snapshot.seaLevel) + (type === 0 ? -0.045 : 0.0) : 0;
-    bucket.p.push(wx, y || hs[0], wz, wx + 1, y || hs[1], wz,
-      wx + 1, y || hs[2], wz + 1, wx, y || hs[3], wz + 1);
-    bucket.uv.push(0, 0, 1, 0, 1, 1, 0, 1);
-    bucket.idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
-    if (type >= 2 && type <= 5 && hash(wx, wz, snapshot.seed) < (type === 3 ? 0.09 : 0.03)) {
-      trees.push({ x: wx + 0.5, z: wz + 0.5, y: hs.reduce((a, b) => a + b, 0) / 4, scale: 0.72 + hash(wx + 7, wz - 5, snapshot.seed) * 0.55, shade: hash(wx + 2, wz + 9, snapshot.seed) > 0.5 });
+    const v = z * width + x;
+    const hs = [heights[v], heights[v + 1], heights[v + width + 1], heights[v + width]];
+    function addQuad(mesh, [a, b, c, d]) {
+      const base = mesh.p.length / 3;
+      mesh.p.push(wx, a, wz, wx + 1, b, wz, wx + 1, c, wz + 1, wx, d, wz + 1);
+      mesh.uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+      for (const index of tileTriangles) mesh.idx.push(base + index);
+    }
+    addQuad(bucket, hs);
+    if (type < 2) addQuad(water, [0.015, 0.015, 0.015, 0.015]);
+    const center = (hs[0] + hs[2]) / 2;
+    if (type >= 2 && type <= 5 && hash(wx, wz, snapshot.seed) < (type === 3 ? 0.22 : 0.018)) {
+      trees.push({ x: wx + 0.5, z: wz + 0.5, y: center, scale: 0.72 + hash(wx + 7, wz - 5, snapshot.seed) * 0.55, shade: hash(wx + 2, wz + 9, snapshot.seed) > 0.5 });
     } else if (type === 2 && hash(wx + 19, wz - 31, snapshot.seed) < 0.035) {
-      shrubs.push({ x: wx + 0.5, z: wz + 0.5, y: hs.reduce((a, b) => a + b, 0) / 4, scale: 0.7 + hash(wx, wz, snapshot.seed) });
+      shrubs.push({ x: wx + 0.5, z: wz + 0.5, y: center, scale: 0.7 + hash(wx, wz, snapshot.seed) });
     }
   }
-  for (let t = 0; t < buckets.length; t++) {
-    const b = buckets[t]; if (!b.idx.length) continue;
+  for (const [t, b] of [...buckets, water].entries()) {
+    if (!b.idx.length) continue;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2)); g.setIndex(b.idx); g.computeVertexNormals();
-    const mesh = new THREE.Mesh(g, groundMaterials[t]); mesh.receiveShadow = true; mesh.frustumCulled = true;
+    const mesh = new THREE.Mesh(g, groundMaterials[t] ?? waterMaterial); mesh.receiveShadow = true; mesh.frustumCulled = true;
     worldRoot.add(mesh);
   }
   addVegetation(trees, shrubs);
@@ -166,28 +161,31 @@ function addVegetation(trees, shrubs) {
 function clearGroup(group) {
   for (const object of [...group.children]) {
     group.remove(object);
-    if ((group === worldRoot || group === routeRoot) && object.geometry) object.geometry.dispose();
+    if (group === worldRoot || group === routeRoot) object.geometry.dispose();
+    if (group === routeRoot) object.material.dispose();
+    if (object.isInstancedMesh) object.dispose();
   }
-}
-function rebuildWorld(next) {
-  snapshot = next; tiles.clear(); treeTargets.length = 0; clearGroup(worldRoot); clearGroup(decoRoot); worldChunks.clear();
-  for (const chunk of snapshot.chunks) {
-    const side = snapshot.side;
-    for (let i = 0; i < chunk.terrain.length; i++) {
-      const x = chunk.x * side + i % side, z = chunk.y * side + Math.floor(i / side);
-      tiles.set(key(x, z), { terrain: chunk.terrain[i], elevation: chunk.elevation[i], moisture: chunk.moisture[i], food: chunk.food[i], capacity: chunk.capacity[i] });
-    }
-  }
-  for (const chunk of snapshot.chunks) { makeChunkGeometry(chunk); worldChunks.set(`${chunk.x},${chunk.y}`, true); }
-  lastChunkCount = snapshot.chunkCount;
-  updateActors(snapshot, true); updateStats();
 }
 function onSnapshot(next, initialize = false) {
-  if (!snapshot || initialize || (next.includesTerrain && next.chunkCount !== lastChunkCount)) rebuildWorld(next);
-  else {
-    if (!next.includesTerrain) next.chunks = snapshot.chunks;
-    snapshot = next; updateActors(next, false); updateStats();
+  if (initialize) {
+    surface = new TerrainSurface(next.side, next.seaLevel, verticalScale);
+    treeTargets.length = 0;
+    mapTiles.clear();
+    clearGroup(worldRoot);
+    clearGroup(decoRoot);
+    clearGroup(routeRoot);
+    for (const root of actors.values()) { npcRoot.remove(root); root.children[0].material.dispose(); }
+    actors.clear();
   }
+  snapshot = next;
+  for (const chunk of next.chunks) {
+    if (surface.has(chunk.x, chunk.y)) continue;
+    surface.add(chunk);
+    makeChunkGeometry(chunk);
+  }
+  lastChunkCount = next.chunkCount;
+  updateActors(next, initialize);
+  updateStats();
 }
 
 function createActor(id) {
@@ -227,7 +225,7 @@ function updateActors(next, teleport) {
     root.userData.agent = agent;
     root.userData.legs.rotation.x = Math.min(0.5, root.userData.from.distanceTo(goal) * 0.4);
   }
-  for (const [id, root] of actors) if (!live.has(id)) { npcRoot.remove(root); actors.delete(id); }
+  for (const [id, root] of actors) if (!live.has(id)) { npcRoot.remove(root); root.children[0].material.dispose(); actors.delete(id); }
   if (selectedDetails) drawSelectedDetails();
 }
 function updateInterpolation(now) {
@@ -237,64 +235,54 @@ function updateInterpolation(now) {
     if (!from || !to) continue;
     const t = Math.min(1, (now - root.userData.movedAt) / duration);
     root.position.lerpVectors(from, to, t);
+    root.position.y = heightAt(root.position.x, root.position.z);
   }
 }
 function updatePlayer(dt) {
   if (!playerReady) return;
-  let forward = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
-  let sideways = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
-  const length = Math.hypot(forward, sideways); if (!length) return;
-  forward /= length; sideways /= length;
-  const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 5.8 : 3.2;
-  const movement = movementVector(forward, sideways, playerYaw);
-  const dx = movement.x * speed * dt;
-  const dz = movement.z * speed * dt;
-  const oldX = player.position.x, oldZ = player.position.z;
-  const nx = oldX + dx, nz = oldZ + dz;
-  if (canWalk(nx, oldZ)) player.position.x = nx; else requestMissingChunk(nx, oldZ);
-  if (canWalk(player.position.x, nz)) player.position.z = nz; else requestMissingChunk(player.position.x, nz);
-  const current = tileAt(player.position.x, player.position.z);
-  if (current) player.position.y = THREE.MathUtils.damp(player.position.y, heightAt(player.position.x, player.position.z), 14, dt);
-  const moved = Math.hypot(player.position.x - oldX, player.position.z - oldZ) > 0.001;
+  const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
+  const sideways = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+  const length = Math.max(1, Math.hypot(forward, sideways));
+  const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6.2 : 3.7;
+  const motion = movementVector(forward / length, sideways / length, playerYaw);
+  const oldX = body.x, oldZ = body.z;
+  physicsTime += dt;
+  while (physicsTime >= PHYSICS_STEP) {
+    stepPlayer(body, { vx: motion.x * speed, vz: motion.z * speed, jump: jumpQueued },
+      surface, maxClimb, requestMissingChunk);
+    jumpQueued = false;
+    physicsTime -= PHYSICS_STEP;
+  }
+  player.position.set(body.x, body.y, body.z);
   player.rotation.y = playerYaw;
-  const gait = moved ? Math.sin(performance.now() * 0.016) * 0.11 : 0;
-  player.children[2].rotation.x = gait; player.children[3].rotation.x = -gait;
-}
-function canWalk(x, z) {
-  const tile = tileAt(x, z); if (!tile || tile.terrain < 2) return false;
-  const current = tileAt(player.position.x, player.position.z);
-  return !current || Math.abs(heightAt(x, z) - heightAt(player.position.x, player.position.z)) < 1.25;
+  const moved = Math.hypot(body.x - oldX, body.z - oldZ) > 0.001;
+  const gait = moved && body.grounded ? Math.sin(performance.now() * speed * 0.004) * 0.20 : 0;
+  player.children[2].rotation.x = gait;
+  player.children[3].rotation.x = -gait;
 }
 async function requestMissingChunk(x, z) {
-  if (explorePending || !snapshot?.expandable) return;
+  if (explorePending || !snapshot?.expandable || snapshot.chunkCount >= snapshot.chunkBudget) return;
+  const epoch = worldEpoch;
   const cx = Math.floor(Math.floor(x) / snapshot.side), cy = Math.floor(Math.floor(z) / snapshot.side);
-  if (snapshot.chunks.some((chunk) => chunk.x === cx && chunk.y === cy)) return;
-  explorePending = true; showNotice(`Discovering region ${cx}, ${cy}…`, 8000);
+  if (surface.has(cx, cy)) return;
+  explorePending = true; showNotice(`Discovering region ${cx}, ${cy}.`, 8000);
   try {
     const response = await fetch(`/explore?x=${cx}&y=${cy}`, { method: 'POST' });
     const next = await response.json();
     if (!response.ok) throw new Error(next.error || await response.text());
-    onSnapshot(next); showNotice(`New terrain discovered · ${next.chunkCount} regions generated`);
-  } catch (error) { showNotice(error.message || 'Unable to generate that region'); }
+    if (epoch !== worldEpoch) return;
+    onSnapshot(next); showNotice(`New terrain discovered � ${next.chunkCount} regions generated`);
+  } catch (error) { if (epoch === worldEpoch) showNotice(error.message || 'Unable to generate that region'); }
   finally { explorePending = false; }
 }
 function updateCamera() {
   if (!playerReady) return;
-  const eye = new THREE.Vector3(player.position.x, player.position.y + 1.5, player.position.z);
-  let target;
-  if (cameraMode === 'first') {
-    camera.position.copy(eye); target = eye.clone().add(new THREE.Vector3(Math.sin(playerYaw) * Math.cos(playerPitch), Math.sin(playerPitch), Math.cos(playerYaw) * Math.cos(playerPitch)));
-    player.visible = false;
-  } else if (cameraMode === 'overhead') {
-    const targetPos = new THREE.Vector3(player.position.x, player.position.y, player.position.z);
-    const desired = targetPos.clone().add(new THREE.Vector3(Math.sin(playerYaw) * 0.45, 31, Math.cos(playerYaw) * 0.45));
-    camera.position.lerp(desired, 0.13); target = targetPos; player.visible = true;
-  } else {
-    const direction = new THREE.Vector3(Math.sin(playerYaw) * Math.cos(playerPitch), Math.sin(playerPitch), Math.cos(playerYaw) * Math.cos(playerPitch));
-    const desired = eye.clone().addScaledVector(direction, -5.2).add(new THREE.Vector3(0, 1.45, 0));
-    camera.position.lerp(desired, 0.19); target = eye; player.visible = true;
-  }
-  camera.lookAt(target); sun.position.set(player.position.x - 35, 48, player.position.z - 26); sun.target.position.set(player.position.x, 0, player.position.z);
+  const pose = cameraPose(cameraMode, body, playerYaw, playerPitch, surface);
+  camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+  camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
+  player.visible = pose.showPlayer;
+  sun.position.set(body.x - 35, body.y + 48, body.z - 26);
+  sun.target.position.set(body.x, body.y, body.z);
 }
 function cameraType(value) { cameraMode = value; $('camera').value = value; showNotice(`${value === 'first' ? 'First' : value === 'third' ? 'Third' : 'Overhead'}-person camera`); }
 function nearbyInteraction() {
@@ -317,7 +305,7 @@ function updateInteractionPrompt() {
   if (!playerReady) { node.classList.add('hidden'); return; }
   const target = nearbyInteraction();
   if (!target) { node.classList.add('hidden'); return; }
-  node.textContent = target.kind === 'npc' ? 'E · Inspect forager' : 'E · Examine tree';
+  node.textContent = target.kind === 'npc' ? 'E � Inspect forager' : 'E � Examine tree';
   node.classList.remove('hidden');
 }
 function interactNearby() {
@@ -330,8 +318,8 @@ function drawSelectedDetails() {
   const node = $('npc-info');
   if (!selectedDetails) { node.textContent = 'Select an inhabitant to inspect.'; return; }
   const a = selectedDetails;
-  const rows = [`ID ${a.id} · ${a.food} food · vision ${a.vision}`];
-  if (a.age !== undefined) rows.push(`Age ${a.age} · generation ${a.generation}`);
+  const rows = [`ID ${a.id} � ${a.food} food � vision ${a.vision}`];
+  if (a.age !== undefined) rows.push(`Age ${a.age} � generation ${a.generation}`);
   if (a.target) rows.push(`Current target: (${a.target.x}, ${a.target.y})`);
   if (a.rationale) rows.push(a.rationale);
   node.replaceChildren(...rows.map((line) => { const p = document.createElement('p'); p.textContent = line; return p; }));
@@ -354,13 +342,49 @@ function drawOverlays() {
 }
 function updateStats() {
   if (!snapshot) return;
-  const land = snapshot.landArea ?? 0, water = snapshot.waterArea ?? 0;
-  $('stats').innerHTML = `<span>SEED <b>${snapshot.seed}</b></span><span>TICK <b>${snapshot.tick}</b></span><span>FORAGERS <b>${snapshot.population}</b></span><span>LAND <b>${land.toLocaleString()}</b></span><span>FPS <b>${fps}</b></span>`;
+  $('stats').textContent = `Tick ${snapshot.tick} � ${snapshot.population} foragers`;
+}
+
+function updateExplorationReadout(now) {
+  if (!playerReady || now - lastReadout < 100) return;
+  lastReadout = now;
+  if ($('show-debug').checked) {
+    const ground = surface.sample(body.x, body.z);
+    $('debug-info').textContent = `X ${body.x.toFixed(1)}  Z ${body.z.toFixed(1)}  Alt ${body.y.toFixed(1)}
+${TERRAIN[ground.terrain]} � ${slopeDegrees(ground).toFixed(1)}�  |  Seed ${snapshot.seed}
+${fps} FPS  |  ${snapshot.chunkCount} chunks`;
+  }
+  if (!$('show-map').checked) return;
+  const canvas = $('minimap'), ctx = canvas.getContext('2d');
+  const center = canvas.width / 2, zoom = 1.25;
+  ctx.fillStyle = '#191f20';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = false;
+  for (const [key, chunk] of surface.chunks) {
+    if (!mapTiles.has(key)) {
+      const tile = document.createElement('canvas'); tile.width = tile.height = surface.side;
+      const tileCtx = tile.getContext('2d');
+      for (let i = 0; i < chunk.terrain.length; i++) {
+        const h = chunk.elevation[i], type = chunk.terrain[i];
+        const light = Math.round(30 + 56 * h / 10000);
+        tileCtx.fillStyle = type < 2 ? COLORS[type] : `hsl(${type === 3 ? 110 : 57} 18% ${light}%)`;
+        tileCtx.fillRect(i % surface.side, Math.floor(i / surface.side), 1, 1);
+      }
+      mapTiles.set(key, tile);
+    }
+    const size = surface.side * zoom;
+    ctx.drawImage(mapTiles.get(key), center + (chunk.x * surface.side - body.x) * zoom,
+      center + (chunk.y * surface.side - body.z) * zoom, size, size);
+  }
+  ctx.fillStyle = '#ffe199';
+  ctx.beginPath();
+  ctx.arc(center, center, 3, 0, Math.PI * 2);
+  ctx.fill();
 }
 function render() {
   requestAnimationFrame(render);
   const now = performance.now(); const dt = Math.min(clock.getDelta(), 0.05);
-  updatePlayer(dt); updateInterpolation(now); updateCamera(); updateInteractionPrompt();
+  updatePlayer(dt); updateInterpolation(now); updateCamera(); updateInteractionPrompt(); updateExplorationReadout(now);
   renderer.render(scene, camera);
   frameCount++;
   if (now - lastFrameAt > 1000) { fps = Math.round(frameCount * 1000 / (now - lastFrameAt)); frameCount = 0; lastFrameAt = now; updateStats(); }
@@ -368,13 +392,16 @@ function render() {
 }
 async function advance() {
   busy = true;
+  const epoch = worldEpoch;
   try {
     const response = await fetch('/game-tick', { method: 'POST' });
     let next = await response.json();
+    if (epoch !== worldEpoch) return;
+    if (!response.ok || next.error) throw new Error(next.error || 'Tick failed');
     if (next.chunkCount !== lastChunkCount) next = await (await fetch('/terrain')).json();
-    onSnapshot(next);
+    if (epoch === worldEpoch && next.tick >= snapshot.tick) onSnapshot(next);
   }
-  catch (error) { running = false; $('pause').textContent = 'Resume'; showNotice(`Simulation connection lost: ${error.message}`); }
+  catch (error) { if (epoch === worldEpoch) { running = false; $('pause').textContent = 'Resume'; showNotice(`Simulation connection lost: ${error.message}`); } }
   finally { busy = false; }
 }
 async function inspectAgent(id) {
@@ -389,26 +416,68 @@ async function beginWorld() {
   const population = Number($('population').value), policy = $('policy').value;
   const lifecycle = $('lifecycle').value === '1';
   if (!Number.isInteger(population) || population < 1 || population > 4096) { $('loading').classList.add('hidden'); $('start-error').textContent = 'Population must be between 1 and 4096.'; return; }
+  const settings = Object.fromEntries(Object.keys(DEFAULT_GEOGRAPHY).map((key) =>
+    [key, key === 'seed' ? seed.toString() : Number($(key).value)]));
+  const inputs = Object.keys(settings).filter((key) => key !== 'seed' && key !== 'terrainVersion');
+  const invalid = inputs.find((key) => !Number.isInteger(settings[key]) || !$(key).value || !$(key).checkValidity());
+  if (invalid) {
+    $('loading').classList.add('hidden');
+    $('geography').open = true;
+    $(invalid).reportValidity();
+    return;
+  }
+  const demo = Object.keys(MOUNTAIN_DEMO).every((key) => settings[key] === MOUNTAIN_DEMO[key]);
+  const epoch = ++worldEpoch;
   const params = new URLSearchParams({
     seed: seed.toString(), ticks: '18446744073709551615', population: String(population), initial_food: '20', vision: '5', metabolism: '1', harvest: '3', regeneration: '1',
     landscape: 'random', expandable: '1', chunk_budget: '16', demographics: lifecycle ? '1' : '0', initial_age: '0', lifespan: '600', maturity: '30', reproduction: lifecycle ? '1' : '0', birth_interval: '30', birth_cost: '20', offspring_food: '10', mutation_per_mille: '0',
-    terrain: '1', terrain_version: '2', sea_level: '5500', continental_scale: '512', terrain_roughness: '700', moisture_scale: '256', fertility_multiplier: '1000', policy,
+    ...geographyParams(settings), policy,
     memory_capacity: '512', planning_depth: '32', planning_expansions: '1024', cognitive_metrics: '0',
   });
   try {
     const response = await fetch(`/restart?${params}`, { method: 'POST' });
     const next = await response.json(); if (!response.ok) throw new Error(next.error || 'Could not create this world.');
     rate = Number($('start-rate').value); $('rate').value = String(rate);
-    rebuildWorld(next);
-    const start = next.agents[0];
-    if (!start) throw new Error('No foragers were created. Choose another seed or lower the population.');
-    player.position.set(start.x + 0.5, heightAt(start.x + 0.5, start.y + 0.5), start.y + 0.5);
+    if (epoch !== worldEpoch) return;
+    verticalScale = settings.verticalScale;
+    maxClimb = Math.tan(settings.climbAngle * Math.PI / 180);
+    selectedDetails = null;
+    selectedId = null;
+    $('inspector').classList.add('hidden');
+    onSnapshot(next, true);
+    const first = next.agents[0];
+    const start = demo ? MOUNTAIN_SPAWN : chooseSpawn(first);
+    if (!start) throw new Error('There is no land in the starting region. Try lowering sea level or changing the seed.');
+    const y = heightAt(start.x, start.z);
+    body = { x: start.x, y, z: start.z, vy: 0, grounded: true };
+    player.position.set(body.x, body.y, body.z);
+    playerYaw = start.yaw ?? 0;
+    playerPitch = -0.08;
+    physicsTime = 0;
+    jumpQueued = false;
+    keys.clear();
     playerReady = true; running = true; cameraType('third'); lastTickAt = performance.now();
     $('start-screen').classList.add('hidden'); $('loading').classList.add('hidden'); $('hud').classList.remove('hidden');
-    showNotice(`Welcome · ${next.population} autonomous foragers · Terrain v2`);
+    $('pause').textContent = 'Pause';
+    if (demo) { $('show-map').checked = true; $('minimap').classList.remove('hidden'); }
+    showNotice(demo ? 'Head forward up the mountain. Bright areas on the map mark high ground.' : `Terrain v${next.terrainVersion} � ${next.population} foragers`, demo ? 7500 : 3200);
   } catch (error) {
     $('loading').classList.add('hidden'); $('start-error').textContent = error.message || 'Could not load world.';
   }
+}
+function chooseSpawn(first) {
+  const origin = first ? { x: first.x + 0.5, z: first.y + 0.5 } : { x: 32.5, z: 32.5 };
+  let best, bestScore = Infinity;
+  for (let z = 0.5; z < surface.side; z++) {
+    for (let x = 0.5; x < surface.side; x++) {
+      const ground = surface.sample(x, z);
+      if (!ground.passable) continue;
+      const grade = Math.hypot(ground.dx, ground.dz);
+      const score = Math.hypot(x - origin.x, z - origin.z) + (grade > maxClimb ? 1000 + grade : 0);
+      if (score < bestScore) { best = { x, z }; bestScore = score; }
+    }
+  }
+  return best;
 }
 function hitAgent(event) {
   const bounds = canvas.getBoundingClientRect(); pointer.x = (event.clientX - bounds.left) / bounds.width * 2 - 1; pointer.y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1;
@@ -421,25 +490,47 @@ function hitAgent(event) {
 }
 function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 
+function applyPreset(settings) {
+  for (const [key, value] of Object.entries(settings)) $(key).value = value;
+  $('terrainVersion').dispatchEvent(new Event('change'));
+}
+$('terrainVersion').addEventListener('change', () => {
+  const legacy = $('terrainVersion').value !== '3';
+  for (const [key, min] of [['continentalScale', 64], ['moistureScale', 32]]) {
+    const field = $(key);
+    field.min = legacy ? 128 : min;
+    if (Number(field.value) < Number(field.min)) field.value = field.min;
+  }
+});
+applyPreset(DEFAULT_GEOGRAPHY);
+$('normal').addEventListener('click', () => applyPreset(DEFAULT_GEOGRAPHY));
+$('mountain').addEventListener('click', () => applyPreset(MOUNTAIN_DEMO));
+$('show-debug').addEventListener('change', () => $('debug-info').classList.toggle('hidden', !$('show-debug').checked));
+$('show-map').addEventListener('change', () => $('minimap').classList.toggle('hidden', !$('show-map').checked));
 $('start').addEventListener('click', beginWorld);
 $('pause').addEventListener('click', () => { running = !running; $('pause').textContent = running ? 'Pause' : 'Resume'; });
 $('step').addEventListener('click', () => { if (!busy) advance(); });
 $('rate').addEventListener('change', (event) => { rate = Number(event.target.value); });
 $('camera').addEventListener('change', (event) => cameraType(event.target.value));
-$('menu').addEventListener('click', () => { running = false; $('hud').classList.add('hidden'); $('start-screen').classList.remove('hidden'); $('pause').textContent = 'Resume'; });
+$('menu').addEventListener('click', () => { running = false; playerReady = false; document.exitPointerLock?.(); $('hud').classList.add('hidden'); $('start-screen').classList.remove('hidden'); $('pause').textContent = 'Resume'; });
 $('close-inspector').addEventListener('click', () => { selectedId = null; selectedDetails = null; $('inspector').classList.add('hidden'); clearGroup(routeRoot); fetch('/select?id=none', { method: 'POST' }); });
 $('show-route').addEventListener('change', drawOverlays); $('show-memory').addEventListener('change', drawOverlays);
 canvas.addEventListener('click', (event) => {
   if (!playerReady || document.pointerLockElement === canvas) return;
-  if (!hitAgent(event)) canvas.requestPointerLock?.();
+  if (!hitAgent(event)) { document.activeElement?.blur(); canvas.requestPointerLock?.(); }
 });
-document.addEventListener('pointerlockchange', () => showNotice(document.pointerLockElement === canvas ? 'Mouse look enabled · Esc releases the pointer' : 'Click the world to look around'));
+document.addEventListener('pointerlockchange', () => showNotice(document.pointerLockElement === canvas ? 'Mouse look enabled � Esc releases the pointer' : 'Click the world to look around'));
 document.addEventListener('mousemove', (event) => {
   if (document.pointerLockElement !== canvas) return;
   playerYaw -= event.movementX * 0.0021; playerPitch = THREE.MathUtils.clamp(playerPitch - event.movementY * 0.0018, -1.1, 0.85);
 });
 document.addEventListener('keydown', (event) => {
+  if (!playerReady) return;
   keys.add(event.code);
+  if (event.code === 'Space' && !event.target.closest('button, select, input, a')) {
+    event.preventDefault();
+    if (!event.repeat) jumpQueued = true;
+  }
   if (event.code === 'KeyE' && !event.repeat && playerReady) { event.preventDefault(); interactNearby(); }
   if (event.code === 'F1') { event.preventDefault(); cameraType('first'); }
   if (event.code === 'F2') { event.preventDefault(); cameraType('third'); }

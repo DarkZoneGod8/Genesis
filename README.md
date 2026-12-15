@@ -1,6 +1,6 @@
 # Genesis
 
-Genesis is a headless Rust simulator for studying how local decisions and resource geography shape collective behavior. M1.2 runs a deterministic resource survival model on a seeded 64 × 64 grid.
+Genesis is a headless Rust simulator for studying how local decisions and resource geography shape collective behavior. M1.2 runs a deterministic resource survival model on a seeded 64 x 64 grid.
 
 ## Run locally
 
@@ -52,7 +52,7 @@ Rust formatting and strict Clippy passed. All 14 Rust tests passed, including a 
 
 ## G1 playable 3D prototype
 
-G1 adds a browser-based 3D exploration client over the existing Rust engine and local HTTP bridge. The simulation remains authoritative for NPC positions, resource actions, reproduction, terrain and ticks. The human is an exploration controller only: their movement does not occupy tiles or participate in NPC decisions. Foragers can be inspected, but dialogue, teaching and authoritative player-NPC interaction are not implemented. Moving the character into an unknown chunk sends an explicit `explore` request that deterministically generates that chunk from the seed. Merely turning, switching cameras, inspecting an NPC, or viewing overlays never requests generation.
+G1 adds a browser-based 3D exploration client over the existing Rust engine and local HTTP bridge. The simulation remains authoritative for NPC positions, resource actions, reproduction, terrain and ticks. The human is an exploration controller only: their movement does not occupy tiles or participate in NPC decisions, and this prototype does not support player-NPC interaction. Moving the character into an unknown chunk sends an explicit `explore` request that deterministically generates that chunk from the seed. Merely turning, switching cameras, inspecting an NPC, or viewing overlays never requests generation.
 
 ### Launch on Windows
 
@@ -75,7 +75,7 @@ Open [http://127.0.0.1:18767/game](http://127.0.0.1:18767/game). Keep the consol
 
 | Input | Action |
 |---|---|
-| WASD | Move relative to the facing camera: W forward, A left, S back, D right |
+| WASD | Walk |
 | Shift | Run |
 | Mouse | Look; click the world to capture the pointer, Esc to release |
 | F1 / F2 / F3 | First-person / third-person / overhead camera |
@@ -135,13 +135,13 @@ Demographic research runs produce CSV schema 3. The legacy and M1.4 schema 2 out
 
 ## M2.2 expandable worlds
 
-The default remains a fixed 64 × 64 world. To allow agents to discover new territory:
+The default remains a fixed 64 x 64 world. To allow agents to discover new territory:
 
 ```powershell
 cargo run --release -- --research "seed=301 ticks=300 expandable=1 chunk_budget=9 demographics=1 reproduction=1" expanding.csv
 ```
 
-The budget includes the initial chunk. Its default is 16 and the accepted range is 1–256. Expandable worlds currently require `landscape=random`. The fixed landscape modes retain their original meanings and CSV formats. Expandable runs use schema 4 to record generated food, capacity, area, and boundary crossings separately from regrowth and other simulation flows.
+The budget includes the initial chunk. Its default is 16 and the accepted range is 1-256. Expandable worlds currently require `landscape=random`. The fixed landscape modes retain their original meanings and CSV formats. Expandable runs use schema 4 to record generated food, capacity, area, and boundary crossings separately from regrowth and other simulation flows.
 
 In the browser viewer, choose **Expandable**, enter a chunk budget, select **Random**, and restart. **Fit map** frames the currently generated chunks. Pan and zoom can inspect the entire map, including negative coordinates. A hatched background marks ungenerated space. Chunk outlines can be toggled. Camera controls and inspection do not generate territory.
 
@@ -173,7 +173,7 @@ The default remains `policy=greedy` and preserves the original foraging rule. Co
 cargo run --release -- --research "seed=17 ticks=500 policy=memory memory_capacity=512 planning_depth=32 planning_expansions=1024 terrain=1 terrain_version=2 expandable=1 chunk_budget=9" cognitive.csv
 ```
 
-Each individual remembers at most `memory_capacity` locations (default 512, maximum 16,384). Entries contain observed passability/terrain, food, capacity, and observation tick. Food is dynamic and stale; terrain and capacity are static. A remembered food stock is discounted by `1000 / (1000 + 25 × age_in_ticks)`. When full, memory evicts the oldest observation, breaking ties by signed row then column; new observation ticks and all tie breaks are deterministic. Newborns start with empty acquired memory.
+Each individual remembers at most `memory_capacity` locations (default 512, maximum 16,384). Entries contain observed passability/terrain, food, capacity, and observation tick. Food is dynamic and stale; terrain and capacity are static. A remembered food stock is discounted by `1000 / (1000 + 25 x age_in_ticks)`. When full, memory evicts the oldest observation, breaking ties by signed row then column; new observation ticks and all tie breaks are deterministic. Newborns start with empty acquired memory.
 
 Planning uses cardinal BFS over known passable locations only. `planning_depth` defaults to 32 steps (maximum 256); `planning_expansions` defaults to 1,024 (maximum 65,536). The search stops at either bound. It is rebuilt once per individual per tick; a blocked first move clears the route, and normal synchronous conflict resolution remains authoritative. Current occupied tiles visible within the individual's vision are excluded from its search. Occupancy outside vision can still invalidate a later route step. Unknown terrain is never treated as passable or queried through the viewer.
 
@@ -193,3 +193,7 @@ node viewer/smoke.mjs target/release/viewer_bridge.exe
 The pilot uses four matched seeds (17, 43, 71, 113), three fixed conditions, 40 founders, 250 ticks, and reproduction disabled. All final 36 runs completed; no run went extinct. The scarcity condition did cause starvation under greedy foraging. The navigation and memory policies had identical final populations in all 12 matched cells; the memory policy recorded no exploration actions in this pilot and added search cost. Under scarcity, the two cognitive policies retained 40 agents versus 3-9 for greedy. Treat this as exploratory evidence from four seeds, not an established advantage or evidence that persistent memory helps. Earlier setup/configuration failures are retained in separate CSVs; the final pilot excludes none of its planned valid cells. See [M2.4 research report](research/M2.4.md) for the failure log, terrain audit, measured working set, and limitations.
 
 Terrain normalization is now versioned. `terrain_version=1` remains the default and reproduces M2.3's elevation behavior. `terrain_version=2` divides by the actual sum of the elevation noise weights; select it explicitly for new studies. Four 256 x 256 samples per version show materially different means and terrain mixes, so version 2 is not an in-place replacement for prior runs.
+
+## G1.1 Three-dimensional exploration
+
+Run `launch_game.bat`, open [the game](http://127.0.0.1:18767/game), and choose **Load mountain demo**. Hold W to walk up the mountain, Shift to run, and Space to jump. F1-F3 switch views. The **Geography and movement** settings include terrain version, geographical scale, vertical scale and climb limit. See the [G1.1 implementation and validation notes](research/G1.1.md) for the demo configuration, movement rules and measurements.

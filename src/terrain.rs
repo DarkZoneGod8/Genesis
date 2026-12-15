@@ -80,6 +80,27 @@ fn sample(seed: u64, x: i64, y: i64, config: Config) -> Tile {
 }
 
 fn elevation_raw(seed: u64, x: i64, y: i64, config: Config) -> i64 {
+    if config.terrain_version == 3 {
+        let scale = i64::from(config.continental_scale);
+        let warp =
+            |layer| (noise(seed, x, y, (scale / 3).max(24), layer) - UNIT / 2) * scale / (5 * UNIT);
+        let (u, v) = (x + warp(11), y + warp(12));
+        let continent = noise(seed, u, v, scale, 1);
+        let hills = noise(seed, u, v, (scale / 4).max(16), 13);
+        let province = noise(seed, x, y, (scale / 2).max(32), 14);
+        let fold = noise(seed, u, v, (scale / 4).max(18), 15);
+        let ridge = UNIT - (2 * fold - UNIT).abs();
+        let crest = ridge * ridge / UNIT;
+        let highlands = ((province - 3_400) * UNIT / 5_600).clamp(0, UNIT);
+        let relief = 2_700 + i64::from(config.terrain_roughness);
+        let rock = noise(seed, x, y, (scale / 14).max(7), 16) - UNIT / 2;
+        // Regional ridges rise above rolling foothills; small-scale relief is
+        // stronger on the ridges and fades into the lowlands.
+        return 900
+            + (continent * 5_700 + hills * 2_700) / UNIT
+            + highlands * crest / UNIT * relief / UNIT
+            + rock * (250 + highlands / 9) / UNIT;
+    }
     let continent = noise(seed, x, y, i64::from(config.continental_scale), 1);
     let detail = noise(
         seed,
@@ -95,6 +116,39 @@ fn elevation_raw(seed: u64, x: i64, y: i64, config: Config) -> i64 {
         2800 + roughness / 2 + roughness
     };
     (continent * (2000 + roughness / 2) + detail * (800 + roughness)) / denominator
+}
+
+/// Vertex elevations for a procedural chunk's shared triangular surface.
+pub fn mesh_elevations(coord: ChunkCoord, rows: &[Vec<Tile>], config: Config) -> Vec<u16> {
+    let side = SIDE as i64;
+    let sea = config.sea_level;
+    let ox = i64::from(coord.x) * side;
+    let oy = i64::from(coord.y) * side;
+    let halo: Vec<_> = (-1..=side)
+        .flat_map(|y| {
+            (-1..=side).map(move |x| {
+                if (0..side).contains(&x) && (0..side).contains(&y) {
+                    rows[y as usize][x as usize].elevation
+                } else {
+                    elevation_raw(config.seed, ox + x, oy + y, config).clamp(0, UNIT) as u16
+                }
+            })
+        })
+        .collect();
+    let width = SIDE + 2;
+    (0..=SIDE)
+        .flat_map(|y| (0..=SIDE).map(move |x| y * width + x))
+        .map(|i| {
+            let adjacent = [halo[i], halo[i + 1], halo[i + width], halo[i + width + 1]];
+            // Put the shared shoreline at sea level so water stays within its
+            // authoritative tiles while the terrain mesh remains continuous.
+            if adjacent.iter().any(|&h| h < sea) && adjacent.iter().any(|&h| h >= sea) {
+                sea
+            } else {
+                (adjacent.iter().map(|&h| u32::from(h)).sum::<u32>() / 4) as u16
+            }
+        })
+        .collect()
 }
 
 pub(crate) fn chunk(seed: u64, coord: ChunkCoord, config: Config) -> Vec<Vec<Tile>> {
