@@ -1,3 +1,4 @@
+import { Game } from './inhabitant.mjs';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
@@ -21,12 +22,42 @@ engine.stdin.on('error', fail);
 engine.on('exit', () => fail(new Error('Simulation process stopped')));
 createInterface({ input: engine.stdout }).on('line', (line) => pending.shift()?.resolve(line));
 
-function command(value) {
+function bridge(value) {
   if (failed) return Promise.reject(new Error('Build the viewer bridge and restart the server'));
   return new Promise((resolve, reject) => {
     pending.push({ resolve, reject });
     engine.stdin.write(value + '\n');
   });
+}
+
+let game;
+let pendingAction = Promise.resolve();
+function command(value, settings) {
+  const task = pendingAction.then(async () => {
+    if (typeof value === 'object') {
+      if (!game) throw Error('Start a new world');
+      const message = await game.act(value, bridge);
+      return JSON.stringify({ player: game.player, message, tick: game.tick });
+    }
+    if (settings && (![settings.verticalScale,settings.climbAngle,settings.capacity].every(Number.isInteger)
+      || settings.verticalScale<5 || settings.verticalScale>200 || settings.climbAngle<15
+      || settings.climbAngle>65 || settings.capacity<1 || settings.capacity>100)) {
+      throw Error('Invalid game settings');
+    }
+    const raw = await bridge(value);
+    if (!game && !settings) return raw;
+    const world = JSON.parse(raw);
+    if (world.error) return raw;
+    if (value.startsWith('config ')) game = settings ? new Game(world,settings) : null;
+    if (!game) return raw;
+    game.add(world);
+    game.advance(world.tick);
+    world.player = game.player;
+    if (world.chunks.length) world.resources = game.visible();
+    return JSON.stringify(world);
+  });
+  pendingAction = task.catch(() => {});
+  return task;
 }
 
 const assets = new Map([
@@ -60,6 +91,16 @@ const server = createServer(async (req, res) => {
       return send(200, await command('snapshot'), 'application/json');
     }
     if (req.method === 'POST' && req.headers.origin === origin) {
+      if (url.pathname === '/play') {
+        let data = '';
+        for await (const chunk of req) {
+          data += chunk;
+          if (data.length > 12000) return send(413,'Input too large');
+        }
+        const input = JSON.parse(data);
+        if (!input || typeof input !== 'object' || Array.isArray(input)) return send(400,'Invalid command');
+        return send(200,await command(input), 'application/json');
+      }
       if (url.pathname === '/tick') return send(200, await command('tick'), 'application/json');
       if (url.pathname === '/game-tick') return send(200, await command('game-tick'), 'application/json');
       if (url.pathname === '/explore') {
@@ -75,6 +116,16 @@ const server = createServer(async (req, res) => {
         return send(200, await command(id === 'none' ? 'inspect none' : 'inspect ' + id), 'application/json');
       }
       if (url.pathname === '/restart') {
+        let gameSettings;
+        if (url.searchParams.has('capacity')) {
+          const number = key => Number(url.searchParams.get(key));
+          gameSettings = { seed:url.searchParams.get('seed'), terrainVersion:number('terrain_version'),
+            continentalScale:number('continental_scale'), seaLevel:number('sea_level'),
+            moistureScale:number('moisture_scale'), roughness:number('terrain_roughness'),
+            capacity:number('capacity'), climbAngle:number('climbAngle'), verticalScale:number('verticalScale') };
+          for (const key of ['capacity','climbAngle','verticalScale']) url.searchParams.delete(key);
+          if (url.searchParams.get('terrain') !== '1' || !number('population')) return send(400,'Invalid world');
+        }
         const keys = ['seed', 'ticks', 'population', 'initial_food', 'vision', 'metabolism', 'harvest', 'regeneration', 'landscape', 'demographics', 'initial_age', 'lifespan', 'maturity', 'reproduction', 'birth_interval', 'birth_cost', 'offspring_food', 'mutation_per_mille', 'vision_mutation', 'metabolism_mutation', 'vision_min', 'vision_max', 'metabolism_min', 'metabolism_max', 'expandable', 'chunk_budget', 'terrain', 'sea_level', 'continental_scale', 'terrain_roughness', 'moisture_scale', 'fertility_multiplier', 'terrain_version', 'policy', 'memory_capacity', 'planning_depth', 'planning_expansions', 'cognitive_metrics'];
         const settings = [];
         for (const [key, value] of url.searchParams) {
@@ -84,13 +135,13 @@ const server = createServer(async (req, res) => {
           settings.push(key + '=' + value);
         }
         if (!url.searchParams.has('ticks')) settings.push('ticks=18446744073709551615');
-        const row = await command('config ' + settings.join(' '));
+        const row = await command('config ' + settings.join(' '), gameSettings);
         return send(JSON.parse(row).error ? 400 : 200, row, 'application/json');
       }
     }
     send(404, 'Not found');
   } catch (error) {
-    send(503, error.message);
+    send(503, JSON.stringify({error:error.message}), 'application/json');
   }
 });
 server.on('error', (error) => { console.error(error.message); engine.kill(); process.exitCode = 1; });

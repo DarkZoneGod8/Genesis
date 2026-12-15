@@ -19,3 +19,18 @@
 #debug-info{top:110px;white-space:pre;padding:9px 12px;background:var(--glass);font:11px/1.65 'DM Mono',monospace;color:var(--ink)}
 #minimap{top:190px}
 @media(max-width:800px){.toolbar{max-width:none}.card .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.help{white-space:normal;min-width:70vw;text-align:center}}
+
+#survival,#developer,#menu{position:fixed;top:14px;padding:10px 14px;border-radius:10px;background:var(--glass)}
+#survival{left:14px;line-height:1.6;max-width:calc(100vw - 175px)}
+#survival progress{accent-color:var(--moss);width:min(145px,32vw)}
+#pack{font-size:12px;white-space:pre-wrap;color:var(--ink)}
+#survival small{color:var(--accent)}
+#developer,#menu{right:14px;width:135px}
+#menu{top:62px}
+#panel{inset:108px 14px auto auto;width:min(310px,95vw);max-height:65vh;overflow:auto;z-index:4;display:grid;justify-content:stretch;padding:16px}
+#panel #debug-info,#panel #stats{position:static;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}
+#minimap{top:126px;left:14px}
+#death{z-index:10}
+#notice{top:44%;z-index:5}
+#inspector{bottom:108px;max-height:45vh;overflow:auto;z-index:3}
+@media(max-width:850px){.help{display:none}#minimap{top:auto;bottom:12px;width:104px;height:104px}.interaction-prompt{bottom:125px}#inspector{bottom:175px}}

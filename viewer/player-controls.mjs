@@ -57,3 +57,12 @@ export function stepPlayer(body, input, surface, maxClimb, onMissing) {
     body.grounded = true;
   }
 }
+
+export function keyboardMotion(keys, yaw) {
+  const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
+  const sideways = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+  const length = Math.max(1, Math.hypot(forward, sideways));
+  const speed = keys.has('KeyR') || keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6.2 : 3.7;
+  const motion = movementVector(forward / length, sideways / length, yaw);
+  return {vx: motion.x * speed, vz: motion.z * speed, speed};
+}

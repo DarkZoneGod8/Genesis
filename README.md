@@ -1,6 +1,6 @@
 # Genesis
 
-Genesis is a headless Rust simulator for studying how local decisions and resource geography shape collective behavior. M1.2 runs a deterministic resource survival model on a seeded 64 x 64 grid.
+Genesis is a headless Rust simulator for studying how local decisions and resource geography shape collective behavior. M1.2 runs a deterministic resource survival model on a seeded 64 × 64 grid.
 
 ## Run locally
 
@@ -50,56 +50,23 @@ The canvas reads snapshots from the Rust bridge. The Node server binds to loopba
 
 Rust formatting and strict Clippy passed. All 14 Rust tests passed, including a 64-tick bridge replay that compares complete engine state and RNG with a headless simulation and checks repeated inspection responses. The 10,000-tick CLI CSV for seed 42 matched M1.2 byte for byte. The JavaScript syntax check passed. The project director launched the viewer locally and confirmed it rendered. The workspace browser could not reach loopback, so individual interactions were not independently verified there.
 
-## G1 playable 3D prototype
+## G2 · Become an inhabitant
 
-G1 adds a browser-based 3D exploration client over the existing Rust engine and local HTTP bridge. The simulation remains authoritative for NPC positions, resource actions, reproduction, terrain and ticks. The human is an exploration controller only: their movement does not occupy tiles or participate in NPC decisions, and this prototype does not support player-NPC interaction. Moving the character into an unknown chunk sends an explicit `explore` request that deterministically generates that chunk from the seed. Merely turning, switching cameras, inspecting an NPC, or viewing overlays never requests generation.
-
-### Launch on Windows
-
-Install Rust/Cargo and Node.js. From the repository directory, double-click `launch_game.bat`, or run:
-
-```powershell
-.\launch_game.bat
-```
-
-Open [http://127.0.0.1:18767/game](http://127.0.0.1:18767/game). Keep the console open while playing; press Ctrl+C there to stop the server. The script builds the bridge in `target/g1` so it does not overwrite a bridge used by the existing 2D viewer. The original research viewer remains at [http://127.0.0.1:8765/](http://127.0.0.1:8765/) when its server is running. Set `GENESIS_VIEWER_PORT` before running the batch file to choose a different port. The 3D client loads a pinned Three.js module and fonts from public CDNs, so the first launch needs an internet connection. No imported art assets are used.
-
-### Default demonstration world
-
-- Seed 17, 40 foragers, local-navigation policy, terrain generator version 2, sea level 5,500, expandable world with a 16-chunk cap.
-- The default keeps a stable population with lifecycle and reproduction off. The start screen has an explicit **Births and aging** option. When enabled, it uses a 600-tick lifespan, maturity and birth interval 30, birth cost 20, offspring transfer 10, and no mutation. This is a fast-growth experiment: seed 17 grew from 40 to 5,547 inhabitants in 250 release ticks, so leave it off for the normal exploration demo.
-- The start screen lets you choose seed, population, policy, lifecycle, and simulation rate without editing code.
-- NPCs decide on discrete ticks. The default is 4 ticks per second; choose 1, 2, 4 or 8. The viewer interpolates NPC meshes between authoritative tile positions and never writes interpolated positions back to Rust.
-
-### Controls
+Run **launch_game.bat** with Cargo and Node installed. Open [Genesis](http://127.0.0.1:18767/game) and enter the default world. On seed 17 with the default population, look for red berries two tiles ahead. Walk toward the bush until the gather prompt appears. Press E to gather, wait for hunger to fall and press F to eat.
 
 | Input | Action |
-|---|---|
-| WASD | Walk |
-| Shift | Run |
-| Mouse | Look; click the world to capture the pointer, Esc to release |
-| F1 / F2 / F3 | First-person / third-person / overhead camera |
-| P or Pause/Resume | Pause or resume NPC simulation |
-| Single tick | Advance exactly one engine tick |
-| Click an NPC | Open its read-only inspector |
-| E near a forager | Inspect the closest forager within 3.5 world units |
-| E near a tree | Examine the nearby decorative tree |
+| --- | --- |
+| WASD, mouse | Move and look after clicking the world |
+| Shift or R, Space or J | Hold to sprint, press to jump. Both work together. |
+| E | Gather berries, stones, branches or wood, or inspect a nearby NPC |
+| F | Eat a berry |
+| X | Discard one stone, branch or wood unit in that priority order |
+| F1 / F2 / F3 | First person, third person, overhead |
+| Esc | Release mouse for world settings and the developer panel |
 
-Terrain is built directly from the engine's generated tile elevation and terrain classes. Water is a nonwalkable surface at the configured sea level; elevation affects the low-poly surface and player slope collision. Biomes use generated pixel-scale textures and color palettes; vegetation placement is a deterministic visual rule keyed by seed and coordinates. It is decorative and does not add trees or other obstacles to the authoritative world. Press E near a tree to examine it; gathering is not implemented. Press E near a forager or click one to open its read-only inspector. Route and memory overlays are optional and appear after selecting an NPC. The HUD reports seed, tick, living population, generated land area and rendered frames per second.
+The pack holds 24 units by default. Hunger starts at 100, drops by one every four ticks, and recovers by up to 25 per berry. At zero, restart the world. A restart clears inventory and restores resources. Developer controls include pause, single step, tick rate, camera, map, NPC memory and routes, readout and the research viewer. All tabs on one server share a single session.
 
-### Architecture and trade-offs
-
-Three.js is the G1 presentation layer because this repository already has a Node loopback server, a JSON bridge, a browser viewer and a standalone Rust engine. It avoids adding a second simulation runtime or a large Cargo graphics dependency to the immediate prototype. Bevy would keep the renderer in Rust and offers a unified native ECS, but adds compile/download cost and would require a new native UI/asset pipeline. Godot provides a full editor and packaged game workflow, but this repository would need a Rust GDExtension/API boundary and a separate engine project. Three.js offers fast iteration and future browser clients, while requiring custom character collision and presenting an internet/CDN dependency. This choice is for G1 and does not lock a later multiplayer client or authoritative server design.
-
-The Node server is a local transport and static-file host, not simulation authority. It relays tick, reset, inspect and explicit chunk-discovery requests to one Rust `viewer_bridge` process. Read-only presentation controls do not invoke engine state changes. Player exploration is an intentional exception: generating a new chunk makes geography/resources available to later NPC ticks, while consuming no simulation tick and changing no NPC position, memory, or movement random state at the moment of discovery.
-
-### Verification and known limits
-
-Rust tests cover deterministic explicit discovery, signed chunk coordinates, idempotent revisits, budget limits and tick-neutral generation. The HTTP smoke test serves both viewers, checks terrain version 2, generates a chunk through the player endpoint without advancing the clock, and then verifies tick and cognitive-inspection output. These checks validate engine/bridge behavior; they do not replace a manual visual playtest.
-
-The prototype is a third-person/first-person exploration demo, not a finished game. Player movement uses tile-level land/slope collision and is not an authoritative agent. NPCs do not avoid the player, physical vegetation, or each other visually; only the existing engine occupancy rules apply to their tiles. Tree interaction is inspection only; trees have no collision or gathering behavior. NPC inspection is read-only; there is no dialogue, teaching, inventory UI, multiplayer, save/load, audio, authored character animation, hydrology, or packaged installer. Chunk streaming and render culling are intentionally simple, the 256-chunk budget is a hard limit, and agent-triggered generation can still occur under the existing M2.2 engine policy. Record browser launch, visual quality, performance and movement issues from the project director's playtest before selecting the next milestone.
-
-See the [G1 implementation note](research/G1.md) for source paths, checks and the handoff state.
+See [G2 architecture and tests](research/G2.md) and [terrain measurements](research/G1.1.md). The launch script uses port 18767 by default. Set GENESIS_VIEWER_PORT to change it. The browser loads Three.js and fonts from public CDNs.
 
 ## M1.4 research runs
 
@@ -135,13 +102,13 @@ Demographic research runs produce CSV schema 3. The legacy and M1.4 schema 2 out
 
 ## M2.2 expandable worlds
 
-The default remains a fixed 64 x 64 world. To allow agents to discover new territory:
+The default remains a fixed 64 × 64 world. To allow agents to discover new territory:
 
 ```powershell
 cargo run --release -- --research "seed=301 ticks=300 expandable=1 chunk_budget=9 demographics=1 reproduction=1" expanding.csv
 ```
 
-The budget includes the initial chunk. Its default is 16 and the accepted range is 1-256. Expandable worlds currently require `landscape=random`. The fixed landscape modes retain their original meanings and CSV formats. Expandable runs use schema 4 to record generated food, capacity, area, and boundary crossings separately from regrowth and other simulation flows.
+The budget includes the initial chunk. Its default is 16 and the accepted range is 1–256. Expandable worlds currently require `landscape=random`. The fixed landscape modes retain their original meanings and CSV formats. Expandable runs use schema 4 to record generated food, capacity, area, and boundary crossings separately from regrowth and other simulation flows.
 
 In the browser viewer, choose **Expandable**, enter a chunk budget, select **Random**, and restart. **Fit map** frames the currently generated chunks. Pan and zoom can inspect the entire map, including negative coordinates. A hatched background marks ungenerated space. Chunk outlines can be toggled. Camera controls and inspection do not generate territory.
 
@@ -173,7 +140,7 @@ The default remains `policy=greedy` and preserves the original foraging rule. Co
 cargo run --release -- --research "seed=17 ticks=500 policy=memory memory_capacity=512 planning_depth=32 planning_expansions=1024 terrain=1 terrain_version=2 expandable=1 chunk_budget=9" cognitive.csv
 ```
 
-Each individual remembers at most `memory_capacity` locations (default 512, maximum 16,384). Entries contain observed passability/terrain, food, capacity, and observation tick. Food is dynamic and stale; terrain and capacity are static. A remembered food stock is discounted by `1000 / (1000 + 25 x age_in_ticks)`. When full, memory evicts the oldest observation, breaking ties by signed row then column; new observation ticks and all tie breaks are deterministic. Newborns start with empty acquired memory.
+Each individual remembers at most `memory_capacity` locations (default 512, maximum 16,384). Entries contain observed passability/terrain, food, capacity, and observation tick. Food is dynamic and stale; terrain and capacity are static. A remembered food stock is discounted by `1000 / (1000 + 25 × age_in_ticks)`. When full, memory evicts the oldest observation, breaking ties by signed row then column; new observation ticks and all tie breaks are deterministic. Newborns start with empty acquired memory.
 
 Planning uses cardinal BFS over known passable locations only. `planning_depth` defaults to 32 steps (maximum 256); `planning_expansions` defaults to 1,024 (maximum 65,536). The search stops at either bound. It is rebuilt once per individual per tick; a blocked first move clears the route, and normal synchronous conflict resolution remains authoritative. Current occupied tiles visible within the individual's vision are excluded from its search. Occupancy outside vision can still invalidate a later route step. Unknown terrain is never treated as passable or queried through the viewer.
 
@@ -196,4 +163,4 @@ Terrain normalization is now versioned. `terrain_version=1` remains the default 
 
 ## G1.1 Three-dimensional exploration
 
-Run `launch_game.bat`, open [the game](http://127.0.0.1:18767/game), and choose **Load mountain demo**. Hold W to walk up the mountain, Shift to run, and Space to jump. F1-F3 switch views. The **Geography and movement** settings include terrain version, geographical scale, vertical scale and climb limit. See the [G1.1 implementation and validation notes](research/G1.1.md) for the demo configuration, movement rules and measurements.
+Run `launch_game.bat`, open [the game](http://127.0.0.1:18767/game), and choose **Load mountain demo**. Hold W to walk up the mountain, Shift to run, and Space to jump. F1–F3 switch views. The **Geography and movement** settings include terrain version, geographical scale, vertical scale and climb limit. See the [G1.1 implementation and validation notes](research/G1.1.md) for the demo configuration, movement rules and measurements.

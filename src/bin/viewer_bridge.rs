@@ -273,6 +273,19 @@ fn serve(input: impl BufRead, mut output: impl Write) -> io::Result<Simulation> 
         let line = line?;
         match line.as_str() {
             "snapshot" => {}
+            pick if pick.starts_with("berry ") => {
+                let mut values = pick[6..].split_whitespace();
+                let taken = match (values.next(), values.next(), values.next()) {
+                    (Some(x), Some(y), None) => match (x.parse(), y.parse()) {
+                        (Ok(x), Ok(y)) => sim.take_berry(genesis::agent::Position { x, y }),
+                        _ => false,
+                    },
+                    _ => false,
+                };
+                writeln!(output, "{{\"taken\":{taken}}}")?;
+                output.flush()?;
+                continue;
+            }
             "tick" | "game-tick" => {
                 if let Some(tick) = sim.tick() {
                     metrics = Some(tick);

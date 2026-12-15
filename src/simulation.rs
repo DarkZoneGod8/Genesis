@@ -165,6 +165,24 @@ impl Simulation {
         &self.agents
     }
 
+    /// Called only after the game session validates reach and inventory space.
+    pub fn take_berry(&mut self, position: Position) -> bool {
+        let (coord, x, y) = locate(position);
+        let rows = if coord == crate::chunks::ChunkCoord::ORIGIN {
+            &mut self.world.rows
+        } else if let Some(rows) = self.world.extra.get_mut(&coord) {
+            rows
+        } else {
+            return false;
+        };
+        let tile = &mut rows[y][x];
+        if !tile.terrain.passable() || tile.food == 0 {
+            return false;
+        }
+        tile.food -= 1;
+        true
+    }
+
     pub fn completed_ticks(&self) -> u64 {
         self.completed_ticks
     }

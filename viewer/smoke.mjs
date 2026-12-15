@@ -18,7 +18,7 @@ try {
   assert.equal(page?.status, 200, 'viewer serves its page');
   const gamePage = await fetch(`${origin}/game`);
   assert.equal(gamePage.status, 200, 'game page is served');
-  assert.match(await gamePage.text(), /Walk into a living world/);
+  assert.match(await gamePage.text(), /Become an inhabitant/);
   const gameModule = await fetch(`${origin}/player.js`);
   assert.equal(gameModule.status, 200, '3D client module is served');
   const controlsModule = await fetch(`${origin}/player-controls.mjs`);
@@ -58,6 +58,37 @@ try {
   const terrainRefresh = await (await fetch(`${origin}/terrain`)).json();
   assert.equal(terrainRefresh.includesTerrain, true);
   assert.equal(terrainRefresh.chunks[0].terrain.length, 4096);
+  const post = async (path, body) => {
+    const response = await fetch(origin+path,{method:'POST',headers,body:JSON.stringify(body)});
+    return response.json();
+  };
+  const world = await post('/restart?seed=17&terrain=1&terrain_version=3&continental_scale=192&moisture_scale=56&terrain_roughness=700&sea_level=4900&population=40&capacity=24&verticalScale=96&climbAngle=43&expandable=1&policy=navigate');
+  assert.ok(world.player?.alive,world.error);
+  const {x,z} = world.player.body;
+  const id = world.player.id;
+  const play = (seq,action,steps=[]) => post('/play',{id,seq,action,steps});
+  const berry = world.resources.find(n=>n.kind==='berries' && n.x===x && n.z===z+2);
+  const picked = await play(1,berry.id);
+  assert.equal(picked.player.items.berries,1,picked.message);
+  const after = await (await fetch(origin+'/snapshot')).json();
+  assert.equal(after.environmental,world.environmental-1);
+  assert.equal(after.resources.some(n=>n.id===berry.id && !n.ready),false);
+  assert.equal((await play(2,berry.id)).player.items.berries,1);
+  assert.ok((await play(2,berry.id)).error);
+  assert.ok((await play(3,null,[{vx:10,vz:0,jump:false}])).error);
+  assert.equal((await play(3,world.resources[0].id)).message,'Move closer');
+  assert.equal((await play(4,'27,31')).player.items.branches,1);
+  assert.equal((await play(5,'27,32')).player.items.branches,2);
+  const startedAt = performance.now();
+  for (let i=0;i<4;i++) await post('/game-tick');
+  const eaten = await play(6,'eat');
+  assert.equal(eaten.player.hunger,100);
+  assert.equal(eaten.player.items.berries,0);
+  const jumped = await play(7,null,Array.from({length:8},(_,i)=>({vx:0,vz:6.2,jump:i===0})));
+  assert.ok(jumped.player.body.z>z && jumped.player.body.vy>0);
+  console.log('4 ticks, meal and sprint jump (ms)',performance.now()-startedAt);
+  const npc = (await post('/select?id=0')).agents.find(a=>a.id===0);
+  assert.ok(Number.isFinite(npc.food) && Number.isFinite(npc.vision));
   console.log(`viewer HTTP smoke passed: status=${page.status}, game=${gamePage.status}, explicit-discovery=${discovered.chunkCount}, memory=${agent.memory.length}, tick=${inspected.tick}`);
 } finally {
   server.kill();
