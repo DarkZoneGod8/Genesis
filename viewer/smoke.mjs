@@ -62,12 +62,12 @@ try {
     const response = await fetch(origin+path,{method:'POST',headers,body:JSON.stringify(body)});
     return response.json();
   };
-  const world = await post('/restart?seed=17&terrain=1&terrain_version=3&continental_scale=192&moisture_scale=56&terrain_roughness=700&sea_level=4900&population=40&capacity=24&radius=2&chunk_budget=32&verticalScale=96&climbAngle=43&expandable=1&policy=navigate');
+  const world = await post('/restart?seed=8&terrain=1&terrain_version=3&continental_scale=192&moisture_scale=56&terrain_roughness=700&sea_level=4900&population=40&capacity=24&radius=2&chunk_budget=32&verticalScale=96&climbAngle=43&expandable=1&policy=navigate');
   assert.ok(world.player?.alive,world.error);
   const {x,z} = world.player.body;
   const id = world.player.id;
   const play = (seq,action,steps=[]) => post('/play',{id,seq,action,steps});
-  const berry = world.resources.find(n=>n.kind==='berries' && n.x===x && n.z===z+2);
+  const berry = world.resources.find(n=>n.kind==='berries' && n.x===x-2 && n.z===z+1);
   const picked = await play(1,berry.id);
   assert.equal(picked.player.items.berries,1,picked.message);
   const after = await (await fetch(origin+'/snapshot')).json();
@@ -77,8 +77,8 @@ try {
   assert.ok((await play(2,berry.id)).error);
   assert.ok((await play(3,null,[{vx:10,vz:0,jump:false}])).error);
   assert.equal((await play(3,world.resources[0].id)).message,'Move closer');
-  assert.equal((await play(4,'27,31')).player.items.branches,1);
-  assert.equal((await play(5,'27,32')).player.items.branches,2);
+  assert.equal((await play(4,'57,35')).player.items.branches,1);
+  assert.equal((await play(5,'57,36')).player.items.stones,1);
   const startedAt = performance.now();
   for (let i=0;i<4;i++) await post('/game-tick');
   const eaten = await play(6,'eat');

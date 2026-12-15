@@ -50,11 +50,13 @@ The canvas reads snapshots from the Rust bridge. The Node server binds to loopba
 
 Rust formatting and strict Clippy passed. All 14 Rust tests passed, including a 64-tick bridge replay that compares complete engine state and RNG with a headless simulation and checks repeated inspection responses. The 10,000-tick CLI CSV for seed 42 matched M1.2 byte for byte. The JavaScript syntax check passed. The project director launched the viewer locally and confirmed it rendered. The workspace browser could not reach loopback, so individual interactions were not independently verified there.
 
-## G3 · Tools, construction and exploration
+## G3.1 · World identity and gameplay balance
 
 Run **launch_game.bat** with Cargo and Node installed. Open [Genesis](http://127.0.0.1:18767/game). Restart the local server after updating the source. The player client imports Three.js 0.180.0 and web fonts from public CDNs.
 
-Start on seed 17. Collect **two loose stones and a branch** with E. Press Tab, craft a stone axe, and move it into a numbered slot if needed. Select its number and approach a tree. Each tree gives six wood. Two trees supply a floor, three walls, a doorway and a roof. Look for level ground, place the floor, then snap the walls to its edges. Place the roof last. Red berries restore hunger.
+Start on seed 17 with **Standard** resources for exploration. Look for loose stone on rocky ground, branches around trees and red berries in patches. For a faster construction test, use seed 8 with default geography and **Abundant** resources. **Scarce** thins sites further. Abundance affects gatherable objects, while NPCs still draw food from the simulation grid.
+
+Collect **two loose stones and a branch** with E. Press Tab, craft a stone axe, and move it into a numbered slot if needed. Select its number and approach a tree. Each tree gives six wood. Two trees supply a floor, three walls, a doorway and a roof. Look for level ground, place the floor, then snap the walls to its edges. Place the roof last. Red berries restore hunger.
 
 | Input | Action |
 | --- | --- |
@@ -65,7 +67,8 @@ Start on seed 17. Collect **two loose stones and a branch** with E. Press Tab, c
 | Number keys | Select a hotbar slot and equip its tool |
 | E | Gather, use the equipped tool, recover a drop, inspect a forager or place the preview |
 | F, X | Eat a berry, drop one item from the active slot |
-| Q, G, up/down | Rotate the preview, toggle snapping, adjust reach |
+| Q, G, up/down | Rotate and lock orientation, toggle snapping, adjust reach |
+| V | Toggle a stacked wall, doorway or support on top of an existing upright |
 | X in build mode, T | Dismantle the named component, cycle nearby targets |
 | B | Leave build mode or toggle the pack |
 | F1 / F2 / F3 | First person, third person, overhead |
@@ -73,7 +76,7 @@ Start on seed 17. Collect **two loose stones and a branch** with E. Press Tab, c
 
 Use the start screen to tune pack slots, stack cap, hotbar length, generation radius, render distance and world budget. The **Developer** panel contains tick controls, cameras, NPC routes, memory, diagnostics, map and the research viewer. The local server shares a single world between tabs. Restart clears the session. Set GENESIS_VIEWER_PORT to change the launcher port.
 
-See [G3 implementation and validation](research/G3.md), [G2 survival rules](research/G2.md) and [terrain measurements](research/G1.1.md).
+See [G3.1 resource measurements and building notes](research/G3.1.md), [G3 implementation and validation](research/G3.md), [G2 survival rules](research/G2.md) and [terrain measurements](research/G1.1.md).
 
 ## M1.4 research runs
 

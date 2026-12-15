@@ -1,3 +1,4 @@
+import {habitat,seedKey} from './ecology.mjs';
 import { workshop } from './workshop.mjs';
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
 import { keyboardMotion, PHYSICS_STEP, stepPlayer } from './player-controls.mjs';
@@ -16,10 +17,21 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#b8d1cc');
-scene.fog = new THREE.FogExp2('#b8d1cc', 0.009);
+const skyCanvas=document.createElement('canvas');
+skyCanvas.width=2;
+skyCanvas.height=256;
+const skyContext=skyCanvas.getContext('2d');
+const skyGradient=skyContext.createLinearGradient(0,0,0,256);
+skyGradient.addColorStop(0,'#5688ad');
+skyGradient.addColorStop(.48,'#d3e0d6');
+skyGradient.addColorStop(1,'#bbcfc9');
+skyContext.fillStyle=skyGradient;
+skyContext.fillRect(0,0,2,256);
+scene.background=new THREE.CanvasTexture(skyCanvas);
+scene.background.colorSpace=THREE.SRGBColorSpace;
+scene.fog = new THREE.FogExp2('#c6d8d1', 0.009);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 240);
-const sun = new THREE.DirectionalLight(0xffd9a2, 2.85);
+const sun = new THREE.DirectionalLight(0xffdfad, 3.05);
 sun.position.set(-35, 48, -26);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1536, 1536);
@@ -27,7 +39,7 @@ sun.shadow.camera.left = -55; sun.shadow.camera.right = 55;
 sun.shadow.camera.top = 55; sun.shadow.camera.bottom = -55;
 sun.shadow.bias = -0.00015;
 scene.add(sun, sun.target);
-scene.add(new THREE.HemisphereLight(0xe4f2e8, 0x4c5141, 1.55));
+scene.add(new THREE.HemisphereLight(0xcbe5ff, 0x62553b, 1.65));
 
 const worldRoot = new THREE.Group(); scene.add(worldRoot);
 const npcRoot = new THREE.Group(); scene.add(npcRoot);
@@ -52,15 +64,15 @@ let fps = 0, explorePending = false, noticeTimer;
 let verticalScale, maxClimb;
 let body, physicsTime = 0, jumpQueued = false, worldEpoch = 0, lastReadout = 0;
 const TERRAIN = ['deep water', 'shore', 'grassland', 'forest', 'dryland', 'hills', 'mountains'];
-const COLORS = ['#315a68', '#55919a', '#8c9e61', '#536f4c', '#c2a66e', '#77795b', '#77766f'];
+const COLORS = ['#315a68', '#55919a', '#8c9e61', '#536f4c', '#c2a66e', '#858151', '#777871', '#665441', '#928d82', '#637644'];
 
 function pixelTexture() {
-  const c = document.createElement('canvas'); c.width = 8; c.height = 8;
+  const c = document.createElement('canvas'); c.width = 8; c.height = 32;
   const ctx = c.getContext('2d');
   let n = 0x6d2b79f5;
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
     n = Math.imul(n ^ (n >>> 15), 1 | n);
-    const v = 0.79 + ((n >>> 24) / 255) * 0.34;
+    const v = 0.81 + ((n >>> 24) / 255) * 0.19;
     const shade = Math.round(v * 255);
     ctx.fillStyle = `rgb(${shade},${shade},${shade})`; ctx.fillRect(x, y, 1, 1);
   }
@@ -104,19 +116,23 @@ function hash(x, z, seed) {
   return ((v ^ (v >>> 16)) >>> 0) / 4294967296;
 }
 function makeChunkGeometry(chunk) {
-  const buckets = Array.from({ length: 7 }, () => ({ p: [], uv: [], idx: [] }));
+  const key=seedKey(snapshot.seed);
+  const buckets = Array.from({ length: COLORS.length }, () => ({ p: [], uv: [], idx: [] }));
   const shrubs = [], water = { p: [], uv: [], idx: [] };
   const side = snapshot.side, ox = chunk.x * side, oz = chunk.y * side;
   const width = side + 1, { heights } = surface.chunks.get(`${chunk.x},${chunk.y}`);
   for (let z = 0; z < side; z++) for (let x = 0; x < side; x++) {
-    const i = z * side + x, type = chunk.terrain[i], bucket = buckets[type];
+    const i = z * side + x, type = chunk.terrain[i];
     const wx = ox + x, wz = oz + z;
     const v = z * width + x;
     const hs = [heights[v], heights[v + 1], heights[v + width + 1], heights[v + width]];
+    const {woodland,stone,grove}=habitat(key,wx,wz,type,chunk.moisture[i],chunk.elevation[i]);
+    const soil=type<2 ? type : stone>.62 ? 8 : woodland>.57 ? 7 : grove>.45 && type!==6 ? 9 : type;
+    const bucket=buckets[soil];
     function addQuad(mesh, [a, b, c, d]) {
       const base = mesh.p.length / 3;
       mesh.p.push(wx, a, wz, wx + 1, b, wz, wx + 1, c, wz + 1, wx, d, wz + 1);
-      const grain = type===6 ? .23 : type===3 ? .46 : .37;
+      const grain = soil===8 || type===6 ? .084 : soil===7 ? .14 : .1;
       const u = wx*grain, v = wz*grain;
       mesh.uv.push(u,v,u+grain,v,u+grain,v+grain,u,v+grain);
       for (const index of tileTriangles) mesh.idx.push(base + index);
@@ -124,8 +140,10 @@ function makeChunkGeometry(chunk) {
     addQuad(bucket, hs);
     if (type < 2) addQuad(water, [0.015, 0.015, 0.015, 0.015]);
     const center = (hs[0] + hs[2]) / 2;
-    if ((type === 2 || type === 3) && hash(wx+19,wz-31,snapshot.seed)<.16) {
-      shrubs.push({x:wx+.5,z:wz+.5,y:center,scale:.35+hash(wx,wz,snapshot.seed)*.45});
+    const cover=(type===3 ? .22 : type===2 ? .13 : .03)+woodland*.5+grove*.12-stone*.18;
+    if (type>=2 && hash(wx+19,wz-31,snapshot.seed)<cover) {
+      const scale=.24+.38*hash(wx,wz,snapshot.seed)+woodland*.52;
+      shrubs.push({x:wx+.5,z:wz+.5,y:center,scale});
     }
   }
   for (const [t, b] of [...buckets, water].entries()) {
@@ -326,9 +344,9 @@ const resources = new Map();
 const resourceRoot = new THREE.Group();
 scene.add(resourceRoot);
 const stone = new THREE.DodecahedronGeometry(.22,0);
-const fruit = new THREE.IcosahedronGeometry(.075,0);
-const granite = new THREE.MeshStandardMaterial({color:'#c6c3b6',flatShading:true});
-const red = new THREE.MeshStandardMaterial({color:'#f04438',emissive:'#58100b'});
+const fruit = new THREE.IcosahedronGeometry(.102,0);
+const granite = new THREE.MeshStandardMaterial({color:'#d6d1c2',map:groundTexture,flatShading:true});
+const red = new THREE.MeshStandardMaterial({color:'#ff4834',emissive:'#861c11'});
 const twig = new THREE.MeshStandardMaterial({color:'#e4b47b'});
 
 function buildResources(nodes) {
@@ -354,7 +372,7 @@ function buildResources(nodes) {
     }
     if (kind==='rock') part(stone,granite,.27,2.5,2.4,2.8);
     else if (kind === 'wood') {
-      const h = .96+variation*1.22;
+      const h = 1.26+variation*1.15;
       part(treeTrunkGeometry,bark,.47*h,1.2,1.45*h,1.2);
       if (variation<.32) {
         part(shrubGeometry,foliage,1.18*h,2.1*h,2.4*h,2*h);
@@ -366,8 +384,11 @@ function buildResources(nodes) {
     } else if (kind === 'berries') {
       part(shrubGeometry,foliage,.21,1.35,1.1,1.25);
       for (const sign of [-1,0,1]) part(fruit,red,.47-Math.abs(sign)*.055,1,1,1,sign*.17);
-    } else if (kind === 'stones') part(stone,granite,.12,1.25,.86,1);
-    else part(treeTrunkGeometry,twig,.11,.74,1.2,.74,0,1.46);
+    } else if (kind === 'stones') part(stone,granite,.14,1.48,1,1.18);
+    else {
+      part(treeTrunkGeometry,twig,.15,.87,1.34,.87,0,1.46);
+      part(treeTrunkGeometry,twig,.23,.6,.64,.6,.08,.92);
+    }
   }
   for (const [material,byGeometry] of batches) for (const [geometry,batch] of byGeometry) {
     batch.mesh = new THREE.InstancedMesh(geometry,material,batch.length);
@@ -462,7 +483,7 @@ function nearbyInteraction() {
 
 function updateInteractionPrompt() {
   const prompt = $('interaction-prompt');
-  const plan = playerReady && inhabitant.alive && bench.frame(surface,body,playerYaw);
+  const plan = playerReady && inhabitant.alive && bench.frame(surface,body,playerYaw,resources,snapshot.agents);
   if (plan) {prompt.classList.remove('hidden');prompt.textContent=plan;return;}
   const target = playerReady && inhabitant.alive && nearbyInteraction();
   prompt.classList.toggle('hidden',!target);
@@ -619,7 +640,7 @@ async function beginWorld() {
   const epoch = ++worldEpoch;
   const params = new URLSearchParams({
     seed: seed.toString(), ticks: '18446744073709551615', population: String(population), initial_food: '20', vision: '5', metabolism: '1', harvest: '3', regeneration: '1',
-    landscape: 'random', expandable: '1', chunk_budget: $('budget').value, radius:$('radius').value, hotbar:$('hotbar').value, stackLimit:$('stackLimit').value, demographics: lifecycle ? '1' : '0', initial_age: '0', lifespan: '600', maturity: '30', reproduction: lifecycle ? '1' : '0', birth_interval: '30', birth_cost: '20', offspring_food: '10', mutation_per_mille: '0',
+    landscape: 'random', expandable: '1', abundance:$('abundance').value, chunk_budget: $('budget').value, radius:$('radius').value, hotbar:$('hotbar').value, stackLimit:$('stackLimit').value, demographics: lifecycle ? '1' : '0', initial_age: '0', lifespan: '600', maturity: '30', reproduction: lifecycle ? '1' : '0', birth_interval: '30', birth_cost: '20', offspring_food: '10', mutation_per_mille: '0',
     ...geographyParams(settings), policy, capacity:$('capacity').value, verticalScale:settings.verticalScale, climbAngle:settings.climbAngle,
     memory_capacity: '512', planning_depth: '32', planning_expansions: '1024', cognitive_metrics: '0',
   });

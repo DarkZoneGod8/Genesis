@@ -76,6 +76,7 @@ function command(value, settings) {
 }
 
 const assets = new Map([
+  ['/ecology.mjs',['ecology.mjs','text/javascript']],
   ['/items.mjs',['items.mjs','text/javascript']],
   ['/building.mjs',['building.mjs','text/javascript']],
   ['/workshop.mjs',['workshop.mjs','text/javascript']],
@@ -138,7 +139,9 @@ const server = createServer(async (req, res) => {
         let gameSettings;
         if (url.searchParams.has('capacity')) {
           const number = key => Number(url.searchParams.get(key));
-          const extra={};
+          const extra={abundance:url.searchParams.get('abundance')??'standard'};
+          url.searchParams.delete('abundance');
+          if (!['abundant','standard','scarce'].includes(extra.abundance)) return send(400,JSON.stringify({error:'Invalid abundance'}),'application/json');
           for (const [key,max] of [['radius',4],['hotbar',9],['stackLimit',100]]) {
             if (!url.searchParams.has(key)) continue;
             const n=number(key);

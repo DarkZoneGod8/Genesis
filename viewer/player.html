@@ -21,7 +21,7 @@
           <div class="actions"><strong id="selection"></strong><button id="split">Split</button><button id="dropOne">Drop one</button><button id="dropStack">Drop stack</button></div>
           <h3>Craft tools</h3><div id="recipes"></div>
         </div>
-        <div><h3>Build</h3><div id="plans"></div><p>Choose a piece, then aim with the camera. Green previews show terrain and component fit. The server checks stock, trees and foragers.</p></div>
+        <div><h3>Build</h3><div id="plans"></div><p>Aim at a deck edge or corner. Q locks the orientation, G toggles snapping, and V stacks walls or posts. Green means the current checks pass.</p></div>
       </div>
     </div>
   </section>
@@ -49,9 +49,10 @@
   <div class="card">
     <div class="eyebrow">A Genesis prototype</div>
     <h1>Tools, construction and exploration.</h1>
-    <p>Gather two loose stones and a branch with E. Press Tab to craft your first axe. Eat red berries with F.</p>
+    <p>Search stony ground for loose stones and woodland for a branch. Gather with E, craft with Tab and eat berries with F.</p>
     <div class="presets"><button id="normal">Default geography</button><button id="mountain">Load mountain demo</button></div>
     <div class="form-grid">
+      <label>Resource abundance<select id="abundance"><option value="standard">Standard</option><option value="abundant">Abundant</option><option value="scarce">Scarce</option></select></label>
       <label>Pack slots<input id="capacity" type="number" min="1" max="100" value="24"></label><label>World seed<input id="seed" type="text" inputmode="numeric" value="17" pattern="[0-9]+"></label>
       <label>Forager population<input id="population" type="number" value="40" min="1" max="4096"></label>
       <label>Inhabitant policy<select id="policy"><option value="navigate" selected>Local navigation</option><option value="memory">Spatial memory</option><option value="greedy">Greedy baseline</option></select></label>

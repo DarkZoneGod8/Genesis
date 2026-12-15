@@ -1,5 +1,6 @@
+import {abundance, seedKey, resourceAt} from './ecology.mjs';
 import {items, recipes, counts, exchange, transfer, equipped} from './items.mjs';
-import {layout, components, blockedTiles, walkSurface, inside} from './building.mjs';
+import {placement, reconnect, components, blockedTiles, walkSurface} from './building.mjs';
 import { randomUUID } from 'node:crypto';
 import { TerrainSurface } from './terrain-surface.mjs';
 import { stepPlayer, PHYSICS_STEP } from './player-controls.mjs';
@@ -18,6 +19,10 @@ export class Game {
     this.budget=world.chunkBudget??64;
     this.pieces=[];
     this.drops=[];
+    this.mode=settings.abundance??'standard';
+    if (!Object.hasOwn(abundance,this.mode)) throw Error('Invalid abundance');
+    this.seed=seedKey(world.seed);
+    this.agents=world.agents;
     this.nodes = new Map();
     this.tick = world.tick;
     this.add(world);
@@ -51,6 +56,7 @@ export class Game {
   }
 
   add(world) {
+    if (world.agents) this.agents=world.agents;
     const added=[];
     const side = world.side;
     for (const chunk of world.chunks) {
@@ -59,16 +65,7 @@ export class Game {
       for (const [i,type] of chunk.terrain.entries()) {
         if (type < 2) continue;
         const x = chunk.x*side + i%side, z = chunk.y*side + Math.floor(i/side);
-        let n = Math.imul(x,73856093) ^ Math.imul(z,19349663) ^ Number(BigInt(world.seed) & 0xffffffffn);
-        n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
-        const roll = ((n ^ (n >>> 16)) >>> 0) / 4294967296;
-        let kind;
-        if (roll < .055 && chunk.capacity[i]) kind = 'berries';
-        else if (roll >= .055 && roll < (type >= 5 ? .11 : .073)) kind = 'stones';
-        else if (roll >= .11 && roll < .14 && type !== 6) kind = 'branches';
-        else if (roll >= .14 && roll < (type === 3 ? .34 : .17) && type !== 6) kind = 'wood';
-        else if (roll>=.35 && roll<(type>=5?.39:.36)) kind='rock';
-        else if (type===6 && roll>=.11 && roll<.14) kind='branches';
+        const kind=resourceAt(this.seed,x,z,chunk,i,this.mode);
         if (kind) {
           const node={id:x+','+z,x:x+.5,z:z+.5,kind,ready:0};
           this.nodes.set(node.id,node);
@@ -181,11 +178,8 @@ export class Game {
       const draft={...p};
       let next;
       if (type==='build') {
-        const {piece,error}=layout(this.surface,this.pieces,p.body,action);
+        const {piece,error}=placement(this.surface,this.pieces,{...p,items:counts(p.slots)},action,this.nodes,this.agents);
         if (error) return error;
-        if (this.pieces.length>=512) return 'Building limit reached';
-        if ([...this.nodes.values()].some(n=>n.ready!==Infinity && (n.kind==='wood'||n.kind==='rock') &&
-            piece.collision.some(b=>inside(b,n.x,n.z,.13)))) return 'Clear the site first';
         const missing=exchange(draft,components[piece.kind].cost,{});
         if (missing) return missing;
         piece.id=randomUUID();
@@ -193,10 +187,10 @@ export class Game {
           {...other,connections:[...other.connections,piece.id]}:other).concat(piece);
       } else {
         const old=this.pieces.find(b=>b.id===action.id);
-        if (!old || !this.near(old,5.6)) return 'Component unavailable';
+        if (!old || !this.near(old,6.2)) return 'Component unavailable';
         const error=exchange(draft,{},components[old.kind].cost);
         if (error) return error;
-        next=this.pieces.filter(b=>b!==old).map(b=>({...b,connections:b.connections.filter(id=>id!==old.id)}));
+        next=reconnect(this.pieces.filter(b=>b!==old));
       }
       if (!await this.setObstacles(next,command)) return 'A forager is in the way';
       this.pieces=next;

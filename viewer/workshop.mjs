@@ -1,5 +1,5 @@
 import {items, recipes, equipped} from './items.mjs';
-import {components, layout, walkSurface} from './building.mjs';
+import {components, placement as resolvePlacement, walkSurface} from './building.mjs';
 
 const $ = id => document.getElementById(id);
 const cost = ingredients => Object.entries(ingredients).map(([k,n])=>n+' '+k).join(' · ');
@@ -12,15 +12,18 @@ const button = (text,click) => {
 
 export function workshop(THREE,scene,avatar,send,texture) {
   let pack, selected=0, dragging, signature='', building=null, turn=0, snap=true, reach=2.5;
-  let focus=0;
+  let resolvedTurn=0;
+  let focus=0, upper=false, lockAxis=false;
   let pieces=[], drops=[], placement, nearest, previous='';
   const cube = new THREE.BoxGeometry();
   const materials = {};
-  for (const [name,color] of Object.entries({wood:0x99663e,light:0xc09864,stone:0x87908c,coal:0x443b34})) {
+  for (const [name,color] of Object.entries({wood:0x99663e,light:0xc09864,stone:0x87908c,coal:0x553624,shingle:0x704133})) {
     materials[name]=new THREE.MeshStandardMaterial({color,map:texture,flatShading:true});
   }
   materials.fire = new THREE.MeshBasicMaterial({color:0xff9539});
   const preview = [0xcf6750,0xb2e3b2].map(color=>new THREE.MeshBasicMaterial({color,transparent:true,opacity:.55,depthWrite:false}));
+  const outline = new THREE.EdgesGeometry(cube);
+  const edgePaint = new THREE.LineBasicMaterial({color:0xfff2bf,transparent:true,opacity:.92});
   const built = new THREE.Group(), ghost = new THREE.Group(), tool = new THREE.Group();
   scene.add(built,ghost);
   avatar.children[5].add(tool);
@@ -36,16 +39,24 @@ export function workshop(THREE,scene,avatar,send,texture) {
   }
   function model(root,p,paint) {
     for (const b of p.collision) {
-      const boards = !paint && ['wall','roof','floor','foundation'].includes(p.kind)?6:1;
+      if (paint) {
+        const edges=new THREE.LineSegments(outline,edgePaint);
+        edges.position.set(b.x,b.y+b.h/2,b.z);
+        edges.scale.set(b.w,b.h,b.d);
+        root.add(edges);
+      }
+      const boards = !paint && !b.post && ['wall','roof','floor','foundation'].includes(p.kind)?6:1;
       const vertical = p.kind==='wall';
       const across = p.turn%2===0;
       for (let i=0;i<boards;i++) {
         const offset = (i+.5)/boards-.5;
         const panel = vertical || (!vertical && across);
-        const material = p.kind==='campfire' ? materials.stone : (i%3?materials.wood:materials.light);
+        const timber=i%3?materials.wood:materials.light;
+        const material=p.kind==='roof'?materials.shingle:b.post || p.kind==='support' ? materials.coal :
+          p.material==='stone' ? materials.stone : timber;
         box(root,paint??material,b.x+(!vertical && !across?offset*b.w:0),
           b.y+b.h/2+(vertical?offset*b.h:0),b.z+(!vertical && across?offset*b.d:0),
-          panel?b.w:b.w/boards-.008,vertical?b.h/boards-.008:b.h,!vertical&&across?b.d/boards-.008:b.d);
+          panel?b.w:b.w/boards,vertical?b.h/boards:b.h,!vertical&&across?b.d/boards:b.d);
       }
     }
     if (p.kind==='campfire') box(root,paint??materials.fire,p.x,p.y+.55,p.z,.24,.42,.24).rotation.z=.25;
@@ -121,6 +132,9 @@ export function workshop(THREE,scene,avatar,send,texture) {
     $('plans').append(button(kind+' · '+cost(spec.cost),()=>{
       inventory(false);
       building=kind;
+      upper=false;
+      lockAxis=false;
+      placement=null;
       previous='';
     }));
   }
@@ -138,22 +152,25 @@ export function workshop(THREE,scene,avatar,send,texture) {
       box(tool,materials.stone,0,.29,0,.12,pick?.1:.24,pick?.55:.31);
     }
   }
-  function frame(surface,body,yaw) {
+  function frame(surface,body,yaw,nodes,agents) {
     if (!building) return '';
     const x=body.x+Math.sin(yaw)*reach,z=body.z+Math.cos(yaw)*reach;
-    const action={type:'build',kind:building,x,z,turn,snap};
-    const {piece,error}=layout(surface,pieces,body,action);
+    const action={type:'build',kind:building,x,z,turn,snap,upper,lockAxis};
+    const {piece,error}=resolvePlacement(surface,pieces,{...pack,body},action,nodes,agents);
+    resolvedTurn=piece?.turn??turn;
     placement=error?null:action;
     const targets=pieces.filter(p=>Math.hypot(p.x-x,p.z-z)<1.25)
       .sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z));
-    nearest=targets[focus%targets.length];
+    nearest=targets.length ? targets[focus%targets.length] : null;
     const key=JSON.stringify([piece,error]);
     if (key!==previous) {
       ghost.clear();
       if (piece) model(ghost,piece,preview[Number(!error)]);
       previous=key;
     }
-    return building+' · '+(error||'E place')+' · Q rotate · G '+(snap?'unsnap':'snap')+' · ↑↓ reach · X remove '+(nearest?.kind??'')+(targets.length>1?' · T cycle':'')+' · B exit';
+    const heightHint=['wall','doorway','support'].includes(building) && snap ? (upper?' · V lower':' · V stack'):'';
+    const socket=piece?.attachment?' · '+piece.attachment:'';
+    return building+socket+heightHint+' · '+(error||'E place')+' · Q rotate · G '+(snap?'unsnap':'snap')+' · ↑↓ reach · X remove '+(nearest?.kind??'')+(targets.length>1?' · T cycle':'')+' · B exit';
   }
   function key(e) {
     const open=!$('inventory').classList.contains('hidden');
@@ -173,7 +190,10 @@ export function workshop(THREE,scene,avatar,send,texture) {
     if (open) return true;
     if (!building) return false;
     const actions={
-      KeyT:()=>focus++, KeyQ:()=>turn=(turn+1)%4, KeyG:()=>snap=!snap,
+      KeyT:()=>focus++,
+      KeyQ:()=>{turn=(resolvedTurn+1)%4;lockAxis=true;},
+      KeyV:()=>{if(snap && ['wall','support','doorway'].includes(building)) upper=!upper;},
+      KeyG:()=>{snap=!snap;upper=false;lockAxis=false;},
       ArrowUp:()=>reach=Math.min(4.5,reach+.25), ArrowDown:()=>reach=Math.max(.5,reach-.25),
       KeyE:()=>placement && send(placement), KeyX:()=>nearest && send({type:'remove',id:nearest.id})
     };
