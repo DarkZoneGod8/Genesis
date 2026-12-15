@@ -23,13 +23,16 @@ export function stepPlayer(body, input, surface, maxClimb, onMissing) {
   // Steep faces support impacts, then slide the controller toward lower ground.
   const grade = Math.hypot(from.dx, from.dz);
   const slide = body.grounded && grade > maxClimb ? 3 / grade : 0;
-  const dx = (input.vx - from.dx * slide) * dt;
-  const dz = (input.vz - from.dz * slide) * dt;
+  // Remove uphill pressure while sliding so held keys cannot pin the body.
+  const pressure = slide ? Math.max(0,input.vx*from.dx+input.vz*from.dz)/(grade*grade) : 0;
+  const dx = (input.vx - from.dx * (slide+pressure)) * dt;
+  const dz = (input.vz - from.dz * (slide+pressure)) * dt;
   let ground = from;
   function move(x, z) {
     const next = surface.sample(x, z);
     if (!next) { onMissing?.(x, z); return false; }
-    if (!next.passable) return false;
+    if (!next.passable || surface.blocked?.(x,z,body.y)) return false;
+    if (body.grounded && next.height-ground.height>.32) return false;
     const steep = Math.hypot(next.dx, next.dz) > maxClimb;
     const climbs = next.height > ground.height + 1e-6;
     if ((steep && climbs && (body.grounded || body.y <= next.height)) ||
@@ -40,9 +43,15 @@ export function stepPlayer(body, input, surface, maxClimb, onMissing) {
     return true;
   }
 
-  if ((dx || dz) && !move(body.x + dx, body.z + dz) && dx && dz) {
-    move(body.x + dx, body.z);
-    move(body.x, body.z + dz);
+  if ((dx || dz) && !move(body.x + dx, body.z + dz)) {
+    const face = surface.sample(body.x+dx,body.z+dz);
+    if (dx && dz) {
+      move(body.x + dx, body.z);
+      move(body.x, body.z + dz);
+    } else if (face?.passable && Math.hypot(face.dx,face.dz)>maxClimb) {
+      const along = (dx*face.dz-dz*face.dx)/(face.dx**2+face.dz**2);
+      move(body.x+along*face.dz,body.z-along*face.dx);
+    }
   }
   if (body.grounded && (Math.hypot(ground.dx, ground.dz) <= maxClimb || ground.height >= body.y)) {
     body.y = ground.height;
@@ -50,7 +59,9 @@ export function stepPlayer(body, input, surface, maxClimb, onMissing) {
   }
   body.grounded = false;
   body.vy -= GRAVITY * dt;
+  const ceiling=surface.ceiling?.(body.x,body.z,body.y) ?? Infinity;
   body.y += body.vy * dt;
+  if (body.y>ceiling) {body.y=ceiling;body.vy=0;}
   if (body.y <= ground.height) {
     body.y = ground.height;
     body.vy = 0;

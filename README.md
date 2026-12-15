@@ -50,23 +50,30 @@ The canvas reads snapshots from the Rust bridge. The Node server binds to loopba
 
 Rust formatting and strict Clippy passed. All 14 Rust tests passed, including a 64-tick bridge replay that compares complete engine state and RNG with a headless simulation and checks repeated inspection responses. The 10,000-tick CLI CSV for seed 42 matched M1.2 byte for byte. The JavaScript syntax check passed. The project director launched the viewer locally and confirmed it rendered. The workspace browser could not reach loopback, so individual interactions were not independently verified there.
 
-## G2 · Become an inhabitant
+## G3 · Tools, construction and exploration
 
-Run **launch_game.bat** with Cargo and Node installed. Open [Genesis](http://127.0.0.1:18767/game) and enter the default world. On seed 17 with the default population, look for red berries two tiles ahead. Walk toward the bush until the gather prompt appears. Press E to gather, wait for hunger to fall and press F to eat.
+Run **launch_game.bat** with Cargo and Node installed. Open [Genesis](http://127.0.0.1:18767/game). Restart the local server after updating the source. The player client imports Three.js 0.180.0 and web fonts from public CDNs.
+
+Start on seed 17. Collect **two loose stones and a branch** with E. Press Tab, craft a stone axe, and move it into a numbered slot if needed. Select its number and approach a tree. Each tree gives six wood. Two trees supply a floor, three walls, a doorway and a roof. Look for level ground, place the floor, then snap the walls to its edges. Place the roof last. Red berries restore hunger.
 
 | Input | Action |
 | --- | --- |
-| WASD, mouse | Move and look after clicking the world |
-| Shift or R, Space or J | Hold to sprint, press to jump. Both work together. |
-| E | Gather berries, stones, branches or wood, or inspect a nearby NPC |
-| F | Eat a berry |
-| X | Discard one stone, branch or wood unit in that priority order |
+| WASD, mouse | Walk, click the world to capture the pointer, look around |
+| Shift or R, Space or J | Hold to sprint, press to jump |
+| Tab | Open or close the pack, crafting and build plans |
+| Drag, Shift-drag | Move or swap stacks, move half a stack |
+| Number keys | Select a hotbar slot and equip its tool |
+| E | Gather, use the equipped tool, recover a drop, inspect a forager or place the preview |
+| F, X | Eat a berry, drop one item from the active slot |
+| Q, G, up/down | Rotate the preview, toggle snapping, adjust reach |
+| X in build mode, T | Dismantle the named component, cycle nearby targets |
+| B | Leave build mode or toggle the pack |
 | F1 / F2 / F3 | First person, third person, overhead |
-| Esc | Release mouse for world settings and the developer panel |
+| Esc | Release mouse |
 
-The pack holds 24 units by default. Hunger starts at 100, drops by one every four ticks, and recovers by up to 25 per berry. At zero, restart the world. A restart clears inventory and restores resources. Developer controls include pause, single step, tick rate, camera, map, NPC memory and routes, readout and the research viewer. All tabs on one server share a single session.
+Use the start screen to tune pack slots, stack cap, hotbar length, generation radius, render distance and world budget. The **Developer** panel contains tick controls, cameras, NPC routes, memory, diagnostics, map and the research viewer. The local server shares a single world between tabs. Restart clears the session. Set GENESIS_VIEWER_PORT to change the launcher port.
 
-See [G2 architecture and tests](research/G2.md) and [terrain measurements](research/G1.1.md). The launch script uses port 18767 by default. Set GENESIS_VIEWER_PORT to change it. The browser loads Three.js and fonts from public CDNs.
+See [G3 implementation and validation](research/G3.md), [G2 survival rules](research/G2.md) and [terrain measurements](research/G1.1.md).
 
 ## M1.4 research runs
 

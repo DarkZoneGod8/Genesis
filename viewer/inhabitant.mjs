@@ -1,3 +1,5 @@
+import {items, recipes, counts, exchange, transfer, equipped} from './items.mjs';
+import {layout, components, blockedTiles, walkSurface, inside} from './building.mjs';
 import { randomUUID } from 'node:crypto';
 import { TerrainSurface } from './terrain-surface.mjs';
 import { stepPlayer, PHYSICS_STEP } from './player-controls.mjs';
@@ -11,6 +13,11 @@ export class Game {
     }
     this.surface = new TerrainSurface(world.side, world.seaLevel, verticalScale);
     this.limit = Math.tan(climbAngle * Math.PI / 180);
+    this.heading={x:0,z:0};
+    this.radius=settings.radius??1;
+    this.budget=world.chunkBudget??64;
+    this.pieces=[];
+    this.drops=[];
     this.nodes = new Map();
     this.tick = world.tick;
     this.add(world);
@@ -22,19 +29,29 @@ export class Game {
       const g = this.surface.sample(x,z);
       if (!g.passable) continue;
       const grade = Math.hypot(g.dx,g.dz);
-      const score = Math.hypot(x-first.x-.5,z-first.y-.5) + (grade > this.limit ? 1000 + grade : 0);
+      if (grade>this.limit) continue;
+      const exits = [[1,0],[-1,0],[0,1],[0,-1]].filter(([dx,dz])=>
+        [.25,.5,.75,1].every(t=>{
+          const n=this.surface.sample(x+t*dx,z+t*dz);
+          return n?.passable && Math.hypot(n.dx,n.dz)<=this.limit;
+        })).length;
+      if (!exits) continue;
+      const score = Math.hypot(x-first.x-.5,z-first.y-.5) + (exits<2?100:0);
       if (score < best) { start = {x,z}; best = score; }
     }
-    if (!start) throw Error('No land available');
+    if (!start) throw Error('No safe route from spawn. Lower vertical scale or try another seed.');
     const {x,z} = start;
     this.player = { id: randomUUID(), capacity, hunger: 100, alive: true, seq: 0,
-      items: {berries:0, wood:0, branches:0, stones:0},
+      slots:Array(capacity).fill(null), selected:0, hotbar:Math.min(capacity,settings.hotbar??6),
+      stackLimit:settings.stackLimit??20, items:counts([]),
       body: {x,z,y:this.surface.sample(x,z).height,vy:0,grounded:true} };
+    this.lastValid={...this.player.body};
     this.last = performance.now();
     this.credit = 24;
   }
 
   add(world) {
+    const added=[];
     const side = world.side;
     for (const chunk of world.chunks) {
       if (this.surface.has(chunk.x,chunk.y)) continue;
@@ -50,9 +67,16 @@ export class Game {
         else if (roll >= .055 && roll < (type >= 5 ? .11 : .073)) kind = 'stones';
         else if (roll >= .11 && roll < .14 && type !== 6) kind = 'branches';
         else if (roll >= .14 && roll < (type === 3 ? .34 : .17) && type !== 6) kind = 'wood';
-        if (kind) this.nodes.set(x+','+z,{id:x+','+z,x:x+.5,z:z+.5,kind,ready:0});
+        else if (roll>=.35 && roll<(type>=5?.39:.36)) kind='rock';
+        else if (type===6 && roll>=.11 && roll<.14) kind='branches';
+        if (kind) {
+          const node={id:x+','+z,x:x+.5,z:z+.5,kind,ready:0};
+          this.nodes.set(node.id,node);
+          added.push(node);
+        }
       }
     }
+    return added;
   }
 
   advance(tick) {
@@ -80,35 +104,144 @@ export class Game {
     this.last = now;
     for (const step of steps) {
       if (this.credit < 1) break;
+      const speed=Math.hypot(step.vx,step.vz);
+      if (speed) this.heading={x:step.vx/speed,z:step.vz/speed};
       stepPlayer(p.body,step,this.surface,this.limit);
+      const {x,y,z}=p.body;
+      const ground=this.surface.sample(x,z);
+      if (!ground?.passable || !Number.isFinite(y) || y<ground.height-.001) {
+        // Roll back only a broken integration step, never cross an obstacle.
+        p.body={...this.lastValid};
+        break;
+      }
+      this.lastValid={...p.body};
       this.credit--;
     }
     if (!action) return '';
-    if (action === 'discard') {
-      const material = ['stones','branches','wood'].find(key => p.items[key]);
-      if (!material) return 'No materials to discard';
-      p.items[material]--;
-      return 'Discarded 1 '+material;
+    const message = await this.interact(action,command);
+    Object.assign(p.items,counts(p.slots));
+    return message;
+  }
+
+  nextChunk() {
+    const {x,z} = this.player.body;
+    const side = this.surface.side;
+    const cx = Math.floor(x/side), cz = Math.floor(z/side);
+    let best, score = Infinity;
+    if (this.surface.chunks.size>=this.budget) return;
+    for (let i=cx-this.radius;i<=cx+this.radius;i++) {
+      for (let j=cz-this.radius;j<=cz+this.radius;j++) {
+        if (this.surface.has(i,j)) continue;
+        const dx = i+.5-x/side, dz = j+.5-z/side;
+        const distance = Math.hypot(dx,dz);
+        const priority = distance-.32*(dx*this.heading.x+dz*this.heading.z)/distance;
+        if (priority<score) {score=priority; best={x:i,z:j};}
+      }
     }
-    if (action === 'eat') {
-      if (!p.items.berries) return 'Gather berries first';
-      if (p.hunger === 100) return 'Already full';
-      p.items.berries--;
-      p.hunger = Math.min(100,p.hunger+25);
+    return best;
+  }
+
+  async setObstacles(pieces,command) {
+    const limit = Math.floor(this.limit*10000/this.surface.verticalScale);
+    return JSON.parse(await command(['traversal',limit,...blockedTiles(pieces)].join(' ')));
+  }
+
+  async manage(action,command) {
+    const p = this.player;
+    const {type,from,qty,kind} = action;
+    if (type==='move') return transfer(p,action);
+    if (type==='select') {
+      if (!Number.isInteger(from) || from<0 || from>=p.hotbar) return 'Invalid slot';
+      p.selected=from;
+      return '';
+    }
+    if (type==='craft' && typeof kind==='string' && Object.hasOwn(recipes,kind)) {
+      return exchange(p,recipes[kind],{[kind]:1}) || 'Crafted '+items[kind].name;
+    }
+    if (type==='drop') {
+      const stack = Number.isInteger(from) && p.slots[from];
+      if (!stack || !Number.isInteger(qty) || qty<1 || qty>stack.qty) return 'Invalid drop';
+      const {x,z} = p.body;
+      const id = randomUUID();
+      this.drops.push({id,x,z,kind:stack.kind,qty});
+      stack.qty-=qty;
+      if (!stack.qty) p.slots[from]=null;
+      return 'Dropped '+qty+' '+stack.kind;
+    }
+    if (type==='pickup') {
+      const index=this.drops.findIndex(d=>d.id===action.id);
+      const drop=this.drops[index];
+      if (!drop || !this.near(drop,2.6)) return 'Drop unavailable';
+      const error=exchange(p,{},{[drop.kind]:drop.qty});
+      if (error) return error;
+      this.drops.splice(index,1);
+      return 'Recovered '+drop.qty+' '+drop.kind;
+    }
+    if (type==='build' || type==='remove') {
+      const draft={...p};
+      let next;
+      if (type==='build') {
+        const {piece,error}=layout(this.surface,this.pieces,p.body,action);
+        if (error) return error;
+        if (this.pieces.length>=512) return 'Building limit reached';
+        if ([...this.nodes.values()].some(n=>n.ready!==Infinity && (n.kind==='wood'||n.kind==='rock') &&
+            piece.collision.some(b=>inside(b,n.x,n.z,.13)))) return 'Clear the site first';
+        const missing=exchange(draft,components[piece.kind].cost,{});
+        if (missing) return missing;
+        piece.id=randomUUID();
+        next=this.pieces.map(other=>piece.connections.includes(other.id)?
+          {...other,connections:[...other.connections,piece.id]}:other).concat(piece);
+      } else {
+        const old=this.pieces.find(b=>b.id===action.id);
+        if (!old || !this.near(old,5.6)) return 'Component unavailable';
+        const error=exchange(draft,{},components[old.kind].cost);
+        if (error) return error;
+        next=this.pieces.filter(b=>b!==old).map(b=>({...b,connections:b.connections.filter(id=>id!==old.id)}));
+      }
+      if (!await this.setObstacles(next,command)) return 'A forager is in the way';
+      this.pieces=next;
+      walkSurface(this.surface,next);
+      if (p.body.grounded) p.body.y=this.surface.sample(p.body.x,p.body.z).height;
+      this.lastValid={...p.body};
+      p.slots=draft.slots;
+      return type==='build'?'Placed '+kind:'Materials recovered';
+    }
+    return 'Unknown action';
+  }
+
+  near(target,range) {
+    const {x,y,z}=this.player.body;
+    return Math.hypot(x-target.x,z-target.z,y-(target.y??this.surface.sample(target.x,target.z).height))<=range;
+  }
+
+  async interact(action,command) {
+    const p=this.player;
+    if (typeof action==='object') return this.manage(action,command);
+    if (action==='eat') {
+      if (p.hunger===100) return 'Already full';
+      const error=exchange(p,{berries:1},{});
+      if (error) return error;
+      p.hunger=Math.min(100,p.hunger+25);
       return 'Ate a berry';
     }
-    const node = this.nodes.get(action);
-    if (!node || node.ready > this.tick) return 'Already gathered';
-    const {x,z,kind} = node;
-    const y = this.surface.sample(x,z).height;
-    if (Math.hypot(p.body.x-x,p.body.z-z,p.body.y-y)>2.6) return 'Move closer';
-    if (Object.values(p.items).reduce((a,b)=>a+b,0)>=p.capacity) return 'Pack full';
-    if (kind === 'berries') {
-      const result = JSON.parse(await command('berry '+Math.floor(x)+' '+Math.floor(z)));
-      node.ready = this.tick+60;
+    const node=this.nodes.get(action);
+    if (!node || node.ready>this.tick) return 'Already gathered';
+    if (!this.near(node,2.6)) return 'Move closer';
+    const {x,z,kind}=node;
+    const tool=equipped(p);
+    if (kind==='wood' && tool!=='axe') return 'Equip a stone axe';
+    if (kind==='rock' && tool!=='pick') return 'Equip a pickaxe';
+    const item=kind==='rock'?'stones':kind;
+    const qty=kind==='wood'?6:kind==='rock'?4:1;
+    const draft={...p};
+    const error=exchange(draft,{},{[item]:qty});
+    if (error) return error;
+    if (kind==='berries') {
+      const result=JSON.parse(await command('berry '+Math.floor(x)+' '+Math.floor(z)));
+      node.ready=this.tick+60;
       if (!result.taken) return 'Foragers have picked these berries';
-    } else node.ready = Infinity;
-    p.items[kind]++;
-    return '+1 '+kind;
+    } else node.ready=Infinity;
+    p.slots=draft.slots;
+    return '+'+qty+' '+item;
   }
 }

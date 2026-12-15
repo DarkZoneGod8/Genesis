@@ -183,6 +183,64 @@ impl Simulation {
         true
     }
 
+    pub fn set_traversal(
+        &mut self,
+        limit: u32,
+        obstacles: std::collections::BTreeSet<Position>,
+    ) -> bool {
+        if self
+            .agents
+            .iter()
+            .any(|a| obstacles.contains(&a.position()))
+        {
+            return false;
+        }
+        let initializing = self.world.climb.is_none() && self.completed_ticks == 0;
+        self.world.climb = Some(limit);
+        if initializing {
+            // Only choose alternate founder sites before the first gameplay tick.
+            let world = &self.world;
+            let exits = |p: Position| {
+                [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    .into_iter()
+                    .any(|(dx, dy)| {
+                        let q = Position {
+                            x: p.x + dx,
+                            y: p.y + dy,
+                        };
+                        world.can_step(p, q) && world.can_step(q, p)
+                    })
+            };
+            let mut used: std::collections::BTreeSet<_> =
+                self.agents.iter().map(Agent::position).collect();
+            for agent in &mut self.agents {
+                let p = agent.position();
+                if exits(p) {
+                    continue;
+                }
+                let candidate = (-3_i32..=3)
+                    .flat_map(|dx| (-3_i32..=3).map(move |dy| (dx, dy)))
+                    .filter(|(dx, dy)| dx.abs() + dy.abs() <= 3)
+                    .map(|(dx, dy)| Position {
+                        x: p.x + dx,
+                        y: p.y + dy,
+                    })
+                    .filter(|q| !used.contains(q) && world.passable_at(*q) && exits(*q))
+                    .min_by_key(|q| q.x.abs_diff(p.x) + q.y.abs_diff(p.y));
+                if let Some(q) = candidate {
+                    used.remove(&p);
+                    used.insert(q);
+                    agent.position = q;
+                }
+            }
+            if !self.unique_visited.is_empty() {
+                self.unique_visited = used;
+            }
+        }
+        self.world.obstacles = obstacles;
+        true
+    }
+
     pub fn completed_ticks(&self) -> u64 {
         self.completed_ticks
     }
@@ -213,7 +271,7 @@ impl Simulation {
         if self.completed_ticks == self.config.ticks {
             return None;
         }
-        let generated = if self.config.expandable {
+        let generated = if self.config.expandable && self.world.climb.is_none() {
             self.world.prepare_configured(self.config, &self.agents)
         } else {
             Default::default()

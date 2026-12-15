@@ -34,10 +34,18 @@ let game;
 let pendingAction = Promise.resolve();
 function command(value, settings) {
   const task = pendingAction.then(async () => {
+    if (value==='prefetch') {
+      const next=game?.nextChunk();
+      if (!next) return '{}';
+      const world=JSON.parse(await bridge('stream '+next.x+' '+next.z));
+      if (world.error) return JSON.stringify(world);
+      world.resources=game.add(world);
+      return JSON.stringify(world);
+    }
     if (typeof value === 'object') {
       if (!game) throw Error('Start a new world');
       const message = await game.act(value, bridge);
-      return JSON.stringify({ player: game.player, message, tick: game.tick });
+      return JSON.stringify({ player: game.player, message, tick: game.tick, ...(value.action ? {drops:game.drops,pieces:game.pieces} : {}) });
     }
     if (settings && (![settings.verticalScale,settings.climbAngle,settings.capacity].every(Number.isInteger)
       || settings.verticalScale<5 || settings.verticalScale>200 || settings.climbAngle<15
@@ -48,8 +56,15 @@ function command(value, settings) {
     if (!game && !settings) return raw;
     const world = JSON.parse(raw);
     if (world.error) return raw;
-    if (value.startsWith('config ')) game = settings ? new Game(world,settings) : null;
+    if (value.startsWith('config ')) {
+      game=null;
+      if (settings) game=new Game(world,settings);
+    }
     if (!game) return raw;
+    if (settings) {
+      await game.setObstacles([],bridge);
+      world.agents=JSON.parse(await bridge('snapshot')).agents;
+    }
     game.add(world);
     game.advance(world.tick);
     world.player = game.player;
@@ -61,6 +76,9 @@ function command(value, settings) {
 }
 
 const assets = new Map([
+  ['/items.mjs',['items.mjs','text/javascript']],
+  ['/building.mjs',['building.mjs','text/javascript']],
+  ['/workshop.mjs',['workshop.mjs','text/javascript']],
   ['/', ['index.html', 'text/html']],
   ['/game', ['player.html', 'text/html']],
   ['/player.html', ['player.html', 'text/html']],
@@ -91,6 +109,7 @@ const server = createServer(async (req, res) => {
       return send(200, await command('snapshot'), 'application/json');
     }
     if (req.method === 'POST' && req.headers.origin === origin) {
+      if (url.pathname === '/prefetch') return send(200,await command('prefetch'),'application/json');
       if (url.pathname === '/play') {
         let data = '';
         for await (const chunk of req) {
@@ -119,7 +138,15 @@ const server = createServer(async (req, res) => {
         let gameSettings;
         if (url.searchParams.has('capacity')) {
           const number = key => Number(url.searchParams.get(key));
-          gameSettings = { seed:url.searchParams.get('seed'), terrainVersion:number('terrain_version'),
+          const extra={};
+          for (const [key,max] of [['radius',4],['hotbar',9],['stackLimit',100]]) {
+            if (!url.searchParams.has(key)) continue;
+            const n=number(key);
+            if (!Number.isInteger(n)||n<1||n>max) return send(400,JSON.stringify({error:'Invalid '+key}),'application/json');
+            extra[key]=n;
+            url.searchParams.delete(key);
+          }
+          gameSettings = { ...extra, seed:url.searchParams.get('seed'), terrainVersion:number('terrain_version'),
             continentalScale:number('continental_scale'), seaLevel:number('sea_level'),
             moistureScale:number('moisture_scale'), roughness:number('terrain_roughness'),
             capacity:number('capacity'), climbAngle:number('climbAngle'), verticalScale:number('verticalScale') };

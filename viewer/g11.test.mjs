@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { MOUNTAIN_DEMO, MOUNTAIN_SPAWN, geographyParams } from './geography.mjs';
+import { Game } from './inhabitant.mjs';
+import { DEFAULT_GEOGRAPHY, MOUNTAIN_DEMO, MOUNTAIN_SPAWN, geographyParams } from './geography.mjs';
 import { stepPlayer } from './player-controls.mjs';
 import { cameraPose, TerrainSurface } from './terrain-surface.mjs';
 
@@ -83,4 +84,41 @@ test('jump and landing, cliff rejection and falling down a steep face', () => {
   assert.ok(move(surface, descending, -3.7, 0, 120) > 1);
   assert.equal(descending.y, 0);
   assert.equal(descending.grounded, true);
+});
+
+test('starting areas connect to resources, construction sites and the frontier', async()=>{
+  const {layout}=await import('./building.mjs');
+  for (const settings of [DEFAULT_GEOGRAPHY,MOUNTAIN_DEMO]) {
+    const options = { ...geographyParams(settings), seed: settings.seed,
+      population: 40, expandable: 1, chunk_budget: 64, policy: 'navigate' };
+    const config = Object.entries(options).map(([key, value]) => key + '=' + value).join(' ');
+    const output = execFileSync(executable, [], {encoding:'utf8',input:'config '+config+'\n'});
+    const world=JSON.parse(output.trim().split('\n').at(-1));
+    const game=new Game(world,{...settings,capacity:24});
+    const {x,z}=game.player.body;
+    const queue=[[x,z]], seen=new Set([x+','+z]);
+    const types=new Set();
+    let sites=0, edges=0;
+    for (const [a,b] of queue) {
+      if (a===.5 || b===.5 || a===63.5 || b===63.5) edges++;
+      const node=game.nodes.get(Math.floor(a)+','+Math.floor(b));
+      if (node) types.add(node.kind);
+      const y=game.surface.sample(a,b).height;
+      if (!layout(game.surface,[],{x:a,z:b,y},{x:a,z:b,kind:'floor',turn:0}).error) sites++;
+      for (const [dx,dz] of [[0,1],[0,-1],[1,0],[-1,0]]) {
+        const key=(a+dx)+','+(b+dz);
+        if (seen.has(key)) continue;
+        if ([.25,.5,.75,1].every(t=>{
+          const g=game.surface.sample(a+t*dx,b+t*dz);
+          return g?.passable && Math.hypot(g.dx,g.dz)<=game.limit;
+        })) {
+          queue.push([a+dx,b+dz]);
+          seen.add(key);
+        }
+      }
+    }
+    console.log('seed',settings.seed,'connected',seen.size,'level sites',sites,'edge cells',edges);
+    assert.ok(seen.size>500 && sites>0 && edges>0);
+    for (const type of ['wood','stones','branches','berries','rock']) assert.ok(types.has(type),type);
+  }
 });

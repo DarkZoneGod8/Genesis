@@ -18,7 +18,7 @@ try {
   assert.equal(page?.status, 200, 'viewer serves its page');
   const gamePage = await fetch(`${origin}/game`);
   assert.equal(gamePage.status, 200, 'game page is served');
-  assert.match(await gamePage.text(), /Become an inhabitant/);
+  assert.match(await gamePage.text(), /Tools, construction and exploration/);
   const gameModule = await fetch(`${origin}/player.js`);
   assert.equal(gameModule.status, 200, '3D client module is served');
   const controlsModule = await fetch(`${origin}/player-controls.mjs`);
@@ -62,7 +62,7 @@ try {
     const response = await fetch(origin+path,{method:'POST',headers,body:JSON.stringify(body)});
     return response.json();
   };
-  const world = await post('/restart?seed=17&terrain=1&terrain_version=3&continental_scale=192&moisture_scale=56&terrain_roughness=700&sea_level=4900&population=40&capacity=24&verticalScale=96&climbAngle=43&expandable=1&policy=navigate');
+  const world = await post('/restart?seed=17&terrain=1&terrain_version=3&continental_scale=192&moisture_scale=56&terrain_roughness=700&sea_level=4900&population=40&capacity=24&radius=2&chunk_budget=32&verticalScale=96&climbAngle=43&expandable=1&policy=navigate');
   assert.ok(world.player?.alive,world.error);
   const {x,z} = world.player.body;
   const id = world.player.id;
@@ -87,6 +87,24 @@ try {
   const jumped = await play(7,null,Array.from({length:8},(_,i)=>({vx:0,vz:6.2,jump:i===0})));
   assert.ok(jumped.player.body.z>z && jumped.player.body.vy>0);
   console.log('4 ticks, meal and sprint jump (ms)',performance.now()-startedAt);
+  const timings=[];
+  const loaded=new Set(['0,0']);
+  for (let i=0;i<24;i++) {
+    const start=performance.now();
+    const delta=await post('/prefetch');
+    timings.push(performance.now()-start);
+    assert.equal(delta.chunks.length,1);
+    const chunk=delta.chunks[0];
+    loaded.add(chunk.x+','+chunk.y);
+    assert.equal(delta.tick,4);
+    assert.equal(delta.chunkCount,i+2);
+  }
+  assert.equal(loaded.size,25);
+  assert.deepEqual(await post('/prefetch'),{});
+  const ticksAt=performance.now();
+  for(let i=0;i<40;i++) assert.equal((await post('/game-tick')).tick,5+i);
+  timings.sort((a,b)=>a-b);
+  console.log('25 chunks: mean tick ms',(performance.now()-ticksAt)/40,'stream median/p95 ms',timings[12],timings[22]);
   const npc = (await post('/select?id=0')).agents.find(a=>a.id===0);
   assert.ok(Number.isFinite(npc.food) && Number.isFinite(npc.vision));
   console.log(`viewer HTTP smoke passed: status=${page.status}, game=${gamePage.status}, explicit-discovery=${discovered.chunkCount}, memory=${agent.memory.length}, tick=${inspected.tick}`);

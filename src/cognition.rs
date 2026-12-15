@@ -234,6 +234,9 @@ pub fn decide_with_occupancy(
             }
             let within_vision =
                 (start.x.abs_diff(next.x) + start.y.abs_diff(next.y)) as usize <= agent.vision;
+            if within_vision && world.climb.is_some() && !world.can_step(position, next) {
+                continue;
+            }
             if next != start && within_vision && occupied.contains(&next) {
                 continue;
             }
@@ -314,7 +317,7 @@ pub fn next_step(agent: &Agent, world: &World) -> Position {
         .route
         .first()
         .copied()
-        .filter(|p| world.passable_at(*p))
+        .filter(|p| world.can_step(agent.position(), *p))
         .unwrap_or(agent.position())
 }
 
@@ -342,6 +345,26 @@ mod tests {
         assert_eq!(result.evictions, 1);
         assert!(agent.cognition.memory.contains_key(&p(3, 2)));
     }
+    #[test]
+    fn gameplay_planner_avoids_cliffs_and_structures() {
+        let mut world = World::seeded(1);
+        world.climb = Some(80);
+        for tile in world.rows.iter_mut().flatten() {
+            tile.food = 0;
+            tile.elevation = 1000;
+        }
+        world.rows[2][4].food = 20;
+        world.rows[2][2].elevation = 2000;
+        world.obstacles.insert(p(2, 1));
+        let mut agent = Agent::new(1, p(0, 2), &world).unwrap();
+        agent.vision = 10;
+        decide(&mut agent, &world, Policy::Navigate, 1, 0, 30, 200);
+        assert_eq!(agent.cognition.target, Some(p(4, 2)));
+        assert!(agent.cognition.route.contains(&p(2, 3)));
+        assert!(!agent.cognition.route.contains(&p(2, 2)));
+        assert!(!agent.cognition.route.contains(&p(2, 1)));
+    }
+
     #[test]
     fn navigation_routes_around_an_observed_barrier() {
         let mut world = World::seeded(1);

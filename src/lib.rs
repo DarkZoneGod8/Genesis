@@ -53,6 +53,8 @@ pub const MAX_CAPACITY: u32 = 20;
 #[derive(Debug, PartialEq, Eq)]
 pub struct World {
     rows: Vec<Vec<Tile>>,
+    pub(crate) climb: Option<u32>,
+    pub(crate) obstacles: std::collections::BTreeSet<agent::Position>,
     extra: std::collections::BTreeMap<chunks::ChunkCoord, Vec<Vec<Tile>>>,
 }
 
@@ -78,13 +80,31 @@ impl World {
             .collect();
         Self {
             rows,
+            climb: None,
+            obstacles: Default::default(),
             extra: Default::default(),
         }
     }
 
     pub fn passable_at(&self, position: agent::Position) -> bool {
-        self.tile_at(position)
-            .is_some_and(|tile| tile.terrain.passable())
+        !self.obstacles.contains(&position)
+            && self
+                .tile_at(position)
+                .is_some_and(|tile| tile.terrain.passable())
+    }
+
+    pub fn can_step(&self, from: agent::Position, to: agent::Position) -> bool {
+        if !self.passable_at(to) {
+            return false;
+        }
+        let Some(limit) = self.climb else { return true };
+        let Some(a) = self.tile_at(from) else {
+            return false;
+        };
+        let Some(b) = self.tile_at(to) else {
+            return false;
+        };
+        u32::from(b.elevation.saturating_sub(a.elevation)) <= limit
     }
 
     pub fn terrain_counts(&self) -> [u64; 7] {

@@ -29,14 +29,14 @@ test('materials persist, full pack rejects transfers, starvation stops actions',
   const world = flatWorld();
   const game = new Game(world,settings);
   const {id,body,items} = game.player;
-  const act = action => game.act({id,seq:game.player.seq+1,steps:[],action});
-  for (const kind of ['wood','stones','branches']) {
+  const act = action => game.act({id,seq:game.player.seq+1,steps:[],action},async()=>JSON.stringify({taken:true}));
+  for (const kind of ['berries','stones','branches']) {
     const node = game.visible().find(n=>n.kind===kind);
     body.x = node.x;
     body.z = node.z;
     if (kind==='branches') {
       assert.equal(await act(node.id),'Pack full');
-      await act('discard');
+      await act({type:'drop',from:1,qty:1});
     }
     await act(node.id);
     assert.equal(items[kind],1);

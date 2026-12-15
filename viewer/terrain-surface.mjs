@@ -1,4 +1,4 @@
-// The Rust bridge supplies a (side + 1)� grid including stable boundary vertices.
+// The Rust bridge supplies a (side + 1)² grid including stable boundary vertices.
 export class TerrainSurface {
   constructor(side, seaLevel, verticalScale) {
     this.side = side;
@@ -17,7 +17,7 @@ export class TerrainSurface {
     this.chunks.set(`${chunk.x},${chunk.y}`, { ...chunk, heights });
   }
 
-  sample(x, z) {
+  sample(x, z, bare = false) {
     const tx = Math.floor(x), tz = Math.floor(z), side = this.side;
     const cx = Math.floor(tx / side), cz = Math.floor(tz / side);
     const chunk = this.chunks.get(`${cx},${cz}`);
@@ -27,10 +27,15 @@ export class TerrainSurface {
     const { heights } = chunk;
     const a = heights[i], b = heights[i + 1], d = heights[i + side + 1], c = heights[i + side + 2];
     const fx = x - tx, fz = z - tz;
-    // Split NW-SE, matching tileTriangles and the rendered triangle planes.
+    // Split NW–SE, matching tileTriangles and the rendered triangle planes.
     const dx = fx >= fz ? b - a : c - d;
     const dz = fx >= fz ? c - b : d - a;
     const terrain = chunk.terrain[lz * side + lx];
+    for (const p of bare ? [] : this.structures ?? []) {
+      if ((p.kind==='floor' || p.kind==='foundation') && Math.abs(x-p.x)<=1 && Math.abs(z-p.z)<=1) {
+        return {height:p.y+p.size[1],dx:0,dz:0,terrain,passable:terrain>=2};
+      }
+    }
     return { height: a + fx * dx + fz * dz, dx, dz, terrain, passable: terrain >= 2 };
   }
 }

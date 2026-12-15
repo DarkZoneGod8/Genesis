@@ -68,7 +68,7 @@ impl Agent {
                 x: x + if tx > x { 1 } else { -1 },
                 y,
             };
-            if world.passable_at(step) {
+            if world.can_step(self.position, step) {
                 return step;
             }
         }
@@ -77,8 +77,19 @@ impl Agent {
                 x,
                 y: y + if ty > y { 1 } else { -1 },
             };
-            if world.passable_at(step) {
+            if world.can_step(self.position, step) {
                 return step;
+            }
+        }
+        // If a preferred step is blocked, try one visible alternative in gameplay.
+        if world.climb.is_some() && target.position != self.position {
+            if let Some(alternate) = observations
+                .iter()
+                .filter(|o| x.abs_diff(o.position.x) + y.abs_diff(o.position.y) == 1)
+                .filter(|o| world.can_step(self.position, o.position))
+                .max_by_key(|o| o.tile.food)
+            {
+                return alternate.position;
             }
         }
         self.position

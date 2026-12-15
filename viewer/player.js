@@ -1,3 +1,4 @@
+import { workshop } from './workshop.mjs';
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
 import { keyboardMotion, PHYSICS_STEP, stepPlayer } from './player-controls.mjs';
 import { cameraPose, slopeDegrees, TerrainSurface, tileTriangles } from './terrain-surface.mjs';
@@ -18,7 +19,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#b8d1cc');
 scene.fog = new THREE.FogExp2('#b8d1cc', 0.009);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 240);
-const sun = new THREE.DirectionalLight(0xffe2ad, 2.7);
+const sun = new THREE.DirectionalLight(0xffd9a2, 2.85);
 sun.position.set(-35, 48, -26);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1536, 1536);
@@ -47,7 +48,7 @@ let playerBody, playerHead;
 let snapshot = null, playerReady = false, running = true, busy = false;
 let selectedId = null, selectedDetails = null, playerYaw = 0, playerPitch = -0.08;
 let cameraMode = 'third', rate = 4, lastTickAt = 0, lastFrameAt = performance.now(), frameCount = 0;
-let fps = 0, explorePending = false, noticeTimer, lastChunkCount = 0;
+let fps = 0, explorePending = false, noticeTimer;
 let verticalScale, maxClimb;
 let body, physicsTime = 0, jumpQueued = false, worldEpoch = 0, lastReadout = 0;
 const TERRAIN = ['deep water', 'shore', 'grassland', 'forest', 'dryland', 'hills', 'mountains'];
@@ -115,8 +116,9 @@ function makeChunkGeometry(chunk) {
     function addQuad(mesh, [a, b, c, d]) {
       const base = mesh.p.length / 3;
       mesh.p.push(wx, a, wz, wx + 1, b, wz, wx + 1, c, wz + 1, wx, d, wz + 1);
-      const u = wx*.37, v = wz*.37;
-      mesh.uv.push(u,v,u+.37,v,u+.37,v+.37,u,v+.37);
+      const grain = type===6 ? .23 : type===3 ? .46 : .37;
+      const u = wx*grain, v = wz*grain;
+      mesh.uv.push(u,v,u+grain,v,u+grain,v+grain,u,v+grain);
       for (const index of tileTriangles) mesh.idx.push(base + index);
     }
     addQuad(bucket, hs);
@@ -169,6 +171,9 @@ function onSnapshot(next, initialize = false) {
   if (initialize) {
     surface = new TerrainSurface(next.side, next.seaLevel, verticalScale);
 
+    bench.reset(surface);
+    clearGroup(resourceRoot);
+    resources.clear();
     mapTiles.clear();
     clearGroup(worldRoot);
     clearGroup(decoRoot);
@@ -192,7 +197,7 @@ function onSnapshot(next, initialize = false) {
       showNotice('Forager no longer alive');
     }
   }
-  lastChunkCount = next.chunkCount;
+
   updateActors(next, initialize);
   updateStats();
 }
@@ -223,6 +228,9 @@ function makePlayer() {
   } playerBody = body; playerHead = head;
 }
 makePlayer();
+const bench=workshop(THREE,scene,player,action=>{
+  if (playerReady && !queuedAction) queuedAction=action;
+},groundTexture);
 function updateActors(next, teleport) {
   const live = new Set();
   for (const agent of next.agents) {
@@ -264,7 +272,7 @@ function updatePlayer(dt) {
     if (pendingSteps.length < 60 && (step.vx || step.vz || step.jump || !body.grounded ||
         slopeDegrees(surface.sample(body.x,body.z)) > Math.atan(maxClimb)*180/Math.PI)) {
       pendingSteps.push(step);
-      stepPlayer(body, step, surface, maxClimb, requestMissingChunk);
+      stepPlayer(body, step, surface, maxClimb);
     }
     jumpQueued = false;
     physicsTime -= PHYSICS_STEP;
@@ -276,22 +284,31 @@ function updatePlayer(dt) {
   player.children[2].rotation.x = gait;
   player.children[3].rotation.x = -gait;
   player.children[4].rotation.x = -gait;
+  playerBody.position.y=.83+Math.abs(gait)*.12;
+  playerHead.position.y=1.38+Math.abs(gait)*.12;
   player.children[5].rotation.x = gait + Math.max(0, (gatherUntil-performance.now())/240);
 }
-async function requestMissingChunk(x, z) {
-  if (explorePending || !snapshot?.expandable || snapshot.chunkCount >= snapshot.chunkBudget) return;
-  const epoch = worldEpoch;
-  const cx = Math.floor(Math.floor(x) / snapshot.side), cy = Math.floor(Math.floor(z) / snapshot.side);
-  if (surface.has(cx, cy)) return;
-  explorePending = true; showNotice(`Discovering region ${cx}, ${cy}…`, 8000);
+let lastLoad=0;
+async function prefetch(now) {
+  if (!playerReady || !inhabitant.alive || explorePending || now-lastLoad<240 ||
+      surface.chunks.size>=snapshot.chunkBudget) return;
+  const epoch=worldEpoch;
+  explorePending=true;
+  lastLoad=now;
   try {
-    const response = await fetch(`/explore?x=${cx}&y=${cy}`, { method: 'POST' });
-    const next = await response.json();
-    if (!response.ok) throw new Error(next.error || await response.text());
-    if (epoch !== worldEpoch) return;
-    onSnapshot(next); showNotice(`New terrain discovered · ${next.chunkCount} regions generated`);
-  } catch (error) { if (epoch === worldEpoch) showNotice(error.message || 'Unable to generate that region'); }
-  finally { explorePending = false; }
+    const result=await (await fetch('/prefetch',{method:'POST'})).json();
+    if (epoch!==worldEpoch || !result.chunks?.length) return;
+    for (const chunk of result.chunks) {
+      if (surface.has(chunk.x,chunk.y)) continue;
+      surface.add(chunk);
+      makeChunkGeometry(chunk);
+      buildResources(result.resources);
+    }
+    snapshot.chunkCount=surface.chunks.size;
+    if (snapshot.chunkCount>=snapshot.chunkBudget) showNotice('World budget reached');
+  } catch {
+    lastLoad=performance.now()+1000;
+  } finally { explorePending=false; }
 }
 function updateCamera() {
   if (!playerReady) return;
@@ -315,8 +332,6 @@ const red = new THREE.MeshStandardMaterial({color:'#f04438',emissive:'#58100b'})
 const twig = new THREE.MeshStandardMaterial({color:'#e4b47b'});
 
 function buildResources(nodes) {
-  clearGroup(resourceRoot);
-  resources.clear();
   const batches = new Map();
   const dummy = new THREE.Object3D();
   for (const node of nodes) {
@@ -337,11 +352,17 @@ function buildResources(nodes) {
       node.parts.push({batch,index:batch.length});
       batch.push(dummy.matrix.clone());
     }
-    if (kind === 'wood') {
-      const h = 1.1+variation*.9;
+    if (kind==='rock') part(stone,granite,.27,2.5,2.4,2.8);
+    else if (kind === 'wood') {
+      const h = .96+variation*1.22;
       part(treeTrunkGeometry,bark,.47*h,1.2,1.45*h,1.2);
-      part(pineGeometry,variation>.5?foliage:foliageLight,1.28*h,h,1.22*h,h);
-      part(pineTopGeometry,foliage,1.92*h,h,1.35*h,h);
+      if (variation<.32) {
+        part(shrubGeometry,foliage,1.18*h,2.1*h,2.4*h,2*h);
+        part(shrubGeometry,foliageLight,1.54*h,1.6*h,1.65*h,1.7*h,.14);
+      } else {
+        part(pineGeometry,variation>.5?foliage:foliageLight,1.28*h,h,1.22*h,h);
+        part(pineTopGeometry,foliage,1.92*h,h,1.35*h,h);
+      }
     } else if (kind === 'berries') {
       part(shrubGeometry,foliage,.21,1.35,1.1,1.25);
       for (const sign of [-1,0,1]) part(fruit,red,.47-Math.abs(sign)*.055,1,1,1,sign*.17);
@@ -369,8 +390,9 @@ function status(p) {
   inhabitant = p;
   $('hunger').value = p.hunger;
   $('satiety').textContent = p.hunger + '%';
-  const used = Object.values(p.items).reduce((a,b)=>a+b,0);
-  $('pack').textContent = 'Pack '+used+'/'+p.capacity+'   ·   '+Object.entries(p.items).map(([k,v])=>k+' '+v).join('   ·   ');
+  bench.update(p);
+  const used = p.slots.filter(Boolean).length;
+  $('pack').textContent = 'Pack '+used+'/'+p.capacity+' · '+p.items.berries+' berries';
   $('death').classList.toggle('hidden',p.alive);
   if (!p.alive) {
     running = false;
@@ -396,6 +418,7 @@ async function syncPlayer(now) {
     if (!response.ok) throw Error(result.error);
     if (result.tick >= snapshot.tick) status(result.player);
     else inhabitant.seq = result.player.seq;
+    if (result.pieces) bench.refreshWorld(result,surface);
     body = {...result.player.body};
     for (const step of pendingSteps) stepPlayer(body,step,surface,maxClimb);
     if (result.message) {
@@ -422,26 +445,40 @@ function nearbyInteraction() {
     const distance = actor.position.distanceTo(player.position);
     if (distance <= 3.5 && (!target || distance<target.distance)) target = {kind:'npc',id,distance};
   }
-  for (const node of resources.values()) {
-    if (node.ready || Math.abs(node.x-body.x)>2.6 || Math.abs(node.z-body.z)>2.6) continue;
+  for (const drop of bench.drops) {
+    const distance = Math.hypot(drop.x-body.x,drop.z-body.z,heightAt(drop.x,drop.z)-body.y);
+    if (distance<=2.6 && (!target || distance<target.distance)) target={...drop,distance,drop:true};
+  }
+  for (let x=Math.floor(body.x)-3;x<=Math.floor(body.x)+3;x++) {
+    for (let z=Math.floor(body.z)-3;z<=Math.floor(body.z)+3;z++) {
+    const node = resources.get(x+','+z);
+    if (!node || node.ready) continue;
     const distance = Math.hypot(node.x-body.x,node.z-body.z,node.y-body.y);
     if (distance <= 2.6 && (!target || distance<target.distance)) target = {...node,distance};
+    }
   }
   return target;
 }
 
 function updateInteractionPrompt() {
   const prompt = $('interaction-prompt');
+  const plan = playerReady && inhabitant.alive && bench.frame(surface,body,playerYaw);
+  if (plan) {prompt.classList.remove('hidden');prompt.textContent=plan;return;}
   const target = playerReady && inhabitant.alive && nearbyInteraction();
   prompt.classList.toggle('hidden',!target);
-  if (target) prompt.textContent = target.kind==='npc'?'E · Inspect forager':'E · Gather '+target.kind;
+  if (!target) return;
+  if (target.drop) prompt.textContent='E · Recover '+target.qty+' '+target.kind;
+  else if (target.kind==='npc') prompt.textContent='E · Inspect forager';
+  else if (target.kind==='wood') prompt.textContent='E · Chop tree · Axe';
+  else if (target.kind==='rock') prompt.textContent='E · Mine rock · Pickaxe';
+  else prompt.textContent='E · Gather '+target.kind;
 }
 
 function interactNearby() {
   const target = nearbyInteraction();
   if (!target) return showNotice('Move closer to gather or inspect');
   if (target.kind==='npc') inspectAgent(target.id);
-  else queuedAction = target.id;
+  else queuedAction = target.drop ? {type:'pickup',id:target.id} : target.id;
 }
 function drawSelectedDetails() {
   const node = $('npc-info');
@@ -513,7 +550,7 @@ ${fps} FPS  |  ${snapshot.chunkCount} chunks`;
 function render() {
   requestAnimationFrame(render);
   const now = performance.now(); const dt = Math.min(clock.getDelta(), 0.05);
-  updatePlayer(dt); syncPlayer(now); updateInterpolation(now); updateCamera(); updateInteractionPrompt(); updateExplorationReadout(now);
+  updatePlayer(dt); syncPlayer(now); prefetch(now); updateInterpolation(now); updateCamera(); updateInteractionPrompt(); updateExplorationReadout(now);
   renderer.render(scene, camera);
   frameCount++;
   if (now - lastFrameAt > 1000) { fps = Math.round(frameCount * 1000 / (now - lastFrameAt)); frameCount = 0; lastFrameAt = now; updateStats(); }
@@ -527,7 +564,7 @@ async function advance() {
     let next = await response.json();
     if (epoch !== worldEpoch) return;
     if (!response.ok || next.error) throw new Error(next.error || 'Tick failed');
-    if (next.chunkCount !== lastChunkCount) next = await (await fetch('/terrain')).json();
+
     if (epoch === worldEpoch && next.tick >= snapshot.tick) onSnapshot(next);
   }
   catch (error) { if (epoch === worldEpoch) { running = false; $('pause').textContent = 'Resume'; showNotice(`Simulation connection lost: ${error.message}`); } }
@@ -554,6 +591,14 @@ async function inspectAgent(id) {
 }
 async function beginWorld() {
   $('start-error').textContent = ''; $('loading').classList.remove('hidden');
+  for (const id of ['budget','distance','radius','hotbar','stackLimit']) {
+    if (!$(id).value || !$(id).checkValidity()) {
+      $('loading').classList.add('hidden');
+      $('geography').open=true;
+      $(id).reportValidity();
+      return;
+    }
+  }
   if (!$('capacity').value || !$('capacity').checkValidity()) { $('loading').classList.add('hidden'); $('capacity').reportValidity(); return; }
   const seedText = $('seed').value.trim();
   let seed; try { seed = BigInt(seedText); if (seed < 0n || seed > 18446744073709551615n) throw new Error(); } catch { $('loading').classList.add('hidden'); $('start-error').textContent = 'Enter a valid unsigned 64-bit seed.'; return; }
@@ -574,7 +619,7 @@ async function beginWorld() {
   const epoch = ++worldEpoch;
   const params = new URLSearchParams({
     seed: seed.toString(), ticks: '18446744073709551615', population: String(population), initial_food: '20', vision: '5', metabolism: '1', harvest: '3', regeneration: '1',
-    landscape: 'random', expandable: '1', chunk_budget: '16', demographics: lifecycle ? '1' : '0', initial_age: '0', lifespan: '600', maturity: '30', reproduction: lifecycle ? '1' : '0', birth_interval: '30', birth_cost: '20', offspring_food: '10', mutation_per_mille: '0',
+    landscape: 'random', expandable: '1', chunk_budget: $('budget').value, radius:$('radius').value, hotbar:$('hotbar').value, stackLimit:$('stackLimit').value, demographics: lifecycle ? '1' : '0', initial_age: '0', lifespan: '600', maturity: '30', reproduction: lifecycle ? '1' : '0', birth_interval: '30', birth_cost: '20', offspring_food: '10', mutation_per_mille: '0',
     ...geographyParams(settings), policy, capacity:$('capacity').value, verticalScale:settings.verticalScale, climbAngle:settings.climbAngle,
     memory_capacity: '512', planning_depth: '32', planning_expansions: '1024', cognitive_metrics: '0',
   });
@@ -583,6 +628,9 @@ async function beginWorld() {
     const next = await response.json(); if (!response.ok) throw new Error(next.error || 'Could not create this world.');
     rate = Number($('start-rate').value); $('rate').value = String(rate);
     if (epoch !== worldEpoch) return;
+    camera.far=Number($('distance').value);
+    camera.updateProjectionMatrix();
+    scene.fog.density=1.7/camera.far;
     verticalScale = settings.verticalScale;
     maxClimb = Math.tan(settings.climbAngle * Math.PI / 180);
     selectedDetails = null;
@@ -656,8 +704,9 @@ document.addEventListener('mousemove', (event) => {
 });
 document.addEventListener('keydown', (event) => {
   if (!playerReady || !inhabitant.alive) return;
+  if (bench.key(event)) {if (event.code==='Tab'||event.code==='KeyB') keys.clear(); return;}
   keys.add(event.code);
-  if (event.code === 'KeyX' && !event.repeat) queuedAction = 'discard';
+  if (event.code === 'KeyX' && !event.repeat) queuedAction = {type:'drop',from:inhabitant.selected,qty:1};
   if (event.code === 'KeyF' && !event.repeat) queuedAction = 'eat';
   if (event.code === 'Space' || event.code === 'KeyJ') {
     event.preventDefault();

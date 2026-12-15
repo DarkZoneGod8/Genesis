@@ -11,6 +11,7 @@ fn snapshot(
     metrics: Option<&Metrics>,
     selected: Option<u64>,
     include_terrain: bool,
+    only: Option<ChunkCoord>,
 ) -> io::Result<()> {
     let world = sim.world();
     let terrain_counts = world.terrain_counts();
@@ -27,7 +28,11 @@ fn snapshot(
         world.total_food()
     )?;
     if include_terrain {
-        for (index, (coord, rows)) in world.chunks().enumerate() {
+        for (index, (coord, rows)) in world
+            .chunks()
+            .filter(|(coord, _)| only.is_none_or(|c| c == *coord))
+            .enumerate()
+        {
             if index != 0 {
                 write!(out, ",")?;
             }
@@ -271,7 +276,27 @@ fn serve(input: impl BufRead, mut output: impl Write) -> io::Result<Simulation> 
     let mut selected = None;
     for line in input.lines() {
         let line = line?;
+        let mut only = None;
         match line.as_str() {
+            rule if rule.starts_with("traversal ") => {
+                let mut fields = rule.split_whitespace().skip(1);
+                let limit = fields.next().and_then(|v| v.parse::<u32>().ok());
+                let cells: Option<std::collections::BTreeSet<_>> = fields
+                    .map(|pair| {
+                        let (x, y) = pair.split_once(',')?;
+                        Some(genesis::agent::Position {
+                            x: x.parse().ok()?,
+                            y: y.parse().ok()?,
+                        })
+                    })
+                    .collect();
+                let ok = limit
+                    .zip(cells)
+                    .is_some_and(|(l, c)| sim.set_traversal(l, c));
+                writeln!(output, "{}", ok)?;
+                output.flush()?;
+                continue;
+            }
             "snapshot" => {}
             pick if pick.starts_with("berry ") => {
                 let mut values = pick[6..].split_whitespace();
@@ -291,8 +316,8 @@ fn serve(input: impl BufRead, mut output: impl Write) -> io::Result<Simulation> 
                     metrics = Some(tick);
                 }
             }
-            explore if explore.starts_with("explore ") => {
-                let coordinates: Vec<_> = explore[8..].split_whitespace().collect();
+            explore if explore.starts_with("explore ") || explore.starts_with("stream ") => {
+                let coordinates: Vec<_> = explore.split_whitespace().skip(1).collect();
                 let parsed =
                     coordinates
                         .as_slice()
@@ -306,6 +331,9 @@ fn serve(input: impl BufRead, mut output: impl Write) -> io::Result<Simulation> 
                     output.flush()?;
                     continue;
                 };
+                if explore.starts_with("stream") {
+                    only = Some(ChunkCoord { x, y });
+                }
                 if let Err(error) = sim.discover_chunk(ChunkCoord { x, y }) {
                     writeln!(output, "{{\"error\":{error:?}}}")?;
                     output.flush()?;
@@ -365,6 +393,7 @@ fn serve(input: impl BufRead, mut output: impl Write) -> io::Result<Simulation> 
             metrics.as_ref(),
             selected,
             line != "game-tick",
+            only,
         )?;
         output.flush()?;
     }
